@@ -1,12 +1,16 @@
 use std::{fmt::Display, future::Future, time::Duration};
 
 use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
+use chrono::Utc;
 use serde_json::{json, Value};
 use tokio::time::timeout;
 
 use crate::state::AppState;
 
 const DEP_TIMEOUT: Duration = Duration::from_secs(2);
+/// How late a scheduled run may be before the scheduler counts as stale. The scheduler ticks every
+/// 60 s and collapses missed slots, so ten minutes means it has stopped, not that it is busy.
+const SCHEDULER_GRACE: Duration = Duration::from_secs(600);
 
 async fn healthz() -> Json<Value> {
     Json(json!({"status": "ok"}))
@@ -51,9 +55,33 @@ fn status(ok: bool) -> StatusCode {
     }
 }
 
+/// Whether the scheduler has stopped advancing: a run that should have started more than
+/// `SCHEDULER_GRACE` ago is still due. `None` when the read itself failed, so a database blip is not
+/// reported as a stopped scheduler. Deliberately **not** part of `ready`: a stale scheduler must
+/// never pull the API's tasks out of the load balancer, so this rides in the body for an external
+/// probe to read (`"scheduler": {"stale": true}`).
+async fn scheduler_stale(app: &AppState) -> Option<bool> {
+    let cutoff = Utc::now() - chrono::Duration::from_std(SCHEDULER_GRACE).ok()?;
+    match timeout(DEP_TIMEOUT, app.deps.uow.schedules().due_ids(cutoff)).await {
+        Ok(Ok(due)) => Some(!due.is_empty()),
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "scheduler freshness check failed");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("scheduler freshness check timed out");
+            None
+        }
+    }
+}
+
 async fn readyz(State(app): State<AppState>) -> (StatusCode, Json<Value>) {
     let ok = ready(&app).await;
-    let body = json!({"status": if ok { "ok" } else { "unavailable" }});
+    let stale = scheduler_stale(&app).await;
+    let body = json!({
+        "status": if ok { "ok" } else { "unavailable" },
+        "scheduler": {"stale": stale},
+    });
     (status(ok), Json(body))
 }
 
