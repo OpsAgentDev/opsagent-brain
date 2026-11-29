@@ -156,6 +156,10 @@ fn outcome(mailed: bool) -> ChunkOutcome {
 
 fn line(label: &str, by_kind: &[(String, i64)]) -> String {
     let total: i64 = by_kind.iter().map(|(_, n)| n).sum();
+    if by_kind.is_empty() {
+        // Nothing to break down: "Dead jobs: 0" reads right, "Dead jobs: 0 ()" does not.
+        return format!("{label}: {total}");
+    }
     let kinds: Vec<_> = by_kind.iter().map(|(k, n)| format!("{k} {n}")).collect();
     format!("{label}: {total} ({})", kinds.join(", "))
 }
@@ -195,10 +199,10 @@ mod tests {
             text.contains("Dead jobs: 3 (full_scan 2, verify 1)"),
             "{text}"
         );
-        assert!(text.contains("Failed runs: 0 ()"), "{text}");
-        assert!(text.contains("Scans skipped for billing: 0 ()"), "{text}");
+        assert!(text.contains("Failed runs: 0"), "{text}");
+        assert!(text.contains("Scans skipped for billing: 0"), "{text}");
         assert!(
-            text.ends_with("Scans skipped for billing: 0 ()\n\nDetails are in the logs."),
+            text.ends_with("Scans skipped for billing: 0\n\nDetails are in the logs."),
             "{text}"
         );
         assert!(
