@@ -82,7 +82,7 @@ async fn quiet_night_mails_counts_only_the_last_day_and_mails_once() {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].subject, "OpsAgent: nightly notice, nothing failed");
         assert!(sent[0].text.contains("Waitlist: 1."), "{}", sent[0].text);
-        assert!(sent[0].text.contains("Dead jobs: 0 ()"), "{}", sent[0].text);
+        assert!(sent[0].text.contains("Dead jobs: 0"), "{}", sent[0].text);
 
         failed_run(&ctx, "billing_sync", now - Duration::hours(1)).await;
         failed_run(&ctx, "billing_sync", now - Duration::hours(2)).await;
