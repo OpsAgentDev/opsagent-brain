@@ -93,10 +93,13 @@ impl SchedulerTick {
             return Ok(false);
         }
         if self.gated(&*tx, &key).await? {
-            // The run is recorded (history shows why nothing ran) but never enqueued.
-            let out = tx.ledger().create_run(key).await?;
-            if out.created {
-                tx.ledger().skip_run(out.run.id, "billing").await?;
+            // The run is recorded (history shows why nothing ran) but never enqueued. A watch
+            // scan, due every 15 minutes, records none: the daily full scan's skip says why.
+            if key.job_type != "watch_scan" {
+                let out = tx.ledger().create_run(key).await?;
+                if out.created {
+                    tx.ledger().skip_run(out.run.id, "billing").await?;
+                }
             }
             tx.schedules().advance(id, next).await?;
             tx.commit().await?;
