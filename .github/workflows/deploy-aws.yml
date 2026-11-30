@@ -1,7 +1,8 @@
 name: deploy-aws
 
 # Runs after a green `ci` run for a push to main, or by hand.
-# Builds the images, pushes them to ECR and rolls api, worker and scheduler (hub: aws-hosting.md).
+# Builds the images, pushes them to ECR and rolls api, whose task also runs the job runner and the
+# scheduler (hub: aws-hosting.md, lean-hosting.md).
 # By hand with `sha`: redeploys that commit of main (rollback, deploy/README.md) without migrating.
 on:
   workflow_run:
@@ -78,15 +79,12 @@ jobs:
             docker push "$registry/$repo:$SHA"
           done
           echo "IMAGE=$registry/opsagent-brain:$SHA" >>"$GITHUB_ENV"
-      - name: Migrate, then roll api
+      - name: Migrate, then roll api (api, worker and scheduler in one task)
         env:
           # A chosen SHA is a rollback: the schema is already at or ahead of it, and `db migrate` from an
           # older binary fails on applied migrations it does not know. So that run only rolls.
           MIGRATE: ${{ !inputs.sha && '--migrate' || '' }}
         run: deploy/aws/roll.sh api "$IMAGE" "$MIGRATE"
-      - name: Roll worker and scheduler
-        run: |
-          deploy/aws/roll.sh worker "$IMAGE"
-          deploy/aws/roll.sh scheduler "$IMAGE"
-      - name: Wait for the services to settle
-        run: aws ecs wait services-stable --cluster opsagent --services api worker scheduler
+      # Since lean hosting the api task also runs the job runner and the scheduler.
+      - name: Wait for the service to settle
+        run: aws ecs wait services-stable --cluster opsagent --services api
