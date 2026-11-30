@@ -311,6 +311,15 @@ pub trait BillingRepo: Send + Sync {
         at: DateTime<Utc>,
     ) -> RepoResult<bool>;
 
+    /// The paid subscription invoice's total after discounts, before tax (the weekly MRR); an
+    /// invoice event older than the one recorded writes nothing (`false`).
+    async fn record_invoice(
+        &self,
+        organisation_id: Uuid,
+        cents: i64,
+        at: DateTime<Utc>,
+    ) -> RepoResult<bool>;
+
     /// Whether this organisation's creator (its earliest owner membership: no column records
     /// one) created another organisation, soft-deleted included, where a trial really started.
     async fn creator_used_trial_elsewhere(&self, organisation_id: Uuid) -> RepoResult<bool>;

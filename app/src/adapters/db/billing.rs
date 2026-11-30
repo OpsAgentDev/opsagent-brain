@@ -211,6 +211,25 @@ impl<C: Conn> BillingRepo for Pg<C> {
         }
     }
 
+    async fn record_invoice(
+        &self,
+        organisation_id: Uuid,
+        cents: i64,
+        at: DateTime<Utc>,
+    ) -> RepoResult<bool> {
+        let sql = "UPDATE organisations SET invoice_cents = $2, invoice_event_at = $3, \
+          updated_at = now() WHERE id = $1 AND coalesce(invoice_event_at <= $3, true)";
+        let values = vec![organisation_id.into(), cents.into(), at.into()];
+        let r = self.db().execute_raw(stmt(sql, values));
+        if r.await.map_err(db_err)?.rows_affected() == 1 {
+            return Ok(true);
+        }
+        match self.org_exists(organisation_id).await? {
+            true => Ok(false),
+            false => Err(RepoError::NotFound),
+        }
+    }
+
     async fn org_for_customer(&self, customer_id: &str) -> RepoResult<Option<Uuid>> {
         let sql = "SELECT id FROM organisations WHERE stripe_customer_id = $1";
         let r = self.db().query_one_raw(stmt(sql, vec![customer_id.into()]));

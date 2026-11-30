@@ -401,6 +401,11 @@ impl HandleWebhook {
                 warn_skip(ev, "stripe invoice for another subscription");
                 return Ok(());
             }
+            if status == B::Active {
+                // shortcut: a proration on this invoice skews one week's MRR; fine until volume.
+                let cents = ev.data.object["total_excluding_tax"].as_i64().unwrap_or(0);
+                repo.record_invoice(org, cents, created).await?;
+            }
             // The repo moves only past_due <-> active; a trial's paid $0 invoice is a no-op.
             repo.apply_payment(org, status, created).await?;
             return Ok(());

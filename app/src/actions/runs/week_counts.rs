@@ -2,7 +2,6 @@
 //! activation, paid accounts and MRR, so the weekly marketing report needs no production DB.
 //! Counts only: no organisation or owner is named.
 use chrono::{DateTime, Datelike, Utc, Weekday};
-use opsagent_core::billing::Tier;
 
 /// The 7 days ending at the notice time. Internal organisations (owner `@opsagent.dev`) excluded.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -15,20 +14,13 @@ pub struct WeekCounts {
     pub activated: i64,
     /// Organisations on an active paid subscription now.
     pub converted_to_paid: i64,
+    /// Their last paid invoices after discounts, before tax: a comped plan counts $0.
     pub mrr_cents: i64,
 }
 
 /// The notice's own clock is UTC (its run slot), so Monday is the UTC Monday.
 pub fn is_monday(at: DateTime<Utc>) -> bool {
     at.weekday() == Weekday::Mon
-}
-
-/// Monthly recurring revenue in cents: list price (`Tier::monthly_usd`) x connected accounts.
-pub fn mrr_cents(by_tier: &[(String, i64)]) -> i64 {
-    by_tier
-        .iter()
-        .filter_map(|(t, q)| Some(i64::from(Tier::parse(t)?.monthly_usd()) * 100 * q))
-        .sum()
 }
 
 const SOURCE_LEN: usize = 32;
@@ -147,13 +139,5 @@ mod tests {
         assert_eq!(out.len(), 11);
         assert_eq!(out[0], ("s00".to_string(), 12));
         assert_eq!(out[10], ("other".to_string(), 2 + 1));
-    }
-
-    #[test]
-    fn mrr_uses_tier_prices() {
-        assert_eq!(
-            mrr_cents(&n(&[("team", 2), ("starter", 1), ("x", 5)])),
-            2 * 29900 + 9900
-        );
     }
 }

@@ -20,6 +20,7 @@ pub(super) struct BillingRow {
     billing: OrgBilling,
     event_at: Option<DateTime<Utc>>,
     payment_at: Option<DateTime<Utc>>,
+    invoice_at: Option<DateTime<Utc>>,
 }
 
 impl MemState {
@@ -121,6 +122,21 @@ impl BillingRepo for MemStore {
             _ => None,
         };
         row.payment_at = Some(at);
+        Ok(true)
+    }
+
+    async fn record_invoice(
+        &self,
+        organisation_id: Uuid,
+        _cents: i64,
+        at: DateTime<Utc>,
+    ) -> RepoResult<bool> {
+        let mut s = self.state();
+        let row = s.billing_mut(organisation_id)?;
+        if row.invoice_at.is_some_and(|t| t > at) {
+            return Ok(false);
+        }
+        row.invoice_at = Some(at);
         Ok(true)
     }
 
