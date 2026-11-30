@@ -87,6 +87,7 @@ fn invoice_event(id: &str, kind: &str, created: i64) -> Value {
         kind,
         created,
         json!({ "id": "in_1", "object": "invoice", "customer": "cus_1",
+            "total_excluding_tax": created * 100,
             "parent": { "subscription_details": { "subscription": "sub_1" } } }),
     )
 }
@@ -680,6 +681,16 @@ async fn payment_succeeded_clears_past_due_and_paused() {
             .await;
             let b = Pg::new(&ctx.db).billing(org).await.unwrap();
             assert_eq!((b.status, b.past_due_since), (B::Active, None));
+            // The newest paid invoice's total is the MRR; a failed one changes nothing.
+            deliver(&req, &invoice_event("evt_5", "invoice.payment_failed", 50)).await;
+            let sql = "SELECT invoice_cents FROM organisations WHERE id = $1";
+            let st =
+                Statement::from_sql_and_values(ctx.db.get_database_backend(), sql, [org.into()]);
+            let row = ctx.db.query_one_raw(st).await.unwrap().unwrap();
+            assert_eq!(
+                row.try_get::<Option<i64>>("", "invoice_cents").unwrap(),
+                Some(4000)
+            );
         },
     )
     .await;

@@ -292,7 +292,7 @@ async fn week_counts_excludes_internal() {
         sql(
             &ctx,
             "UPDATE organisations SET billing_status = 'active', billing_tier = 'team', billing_quantity = 2, \
-             trial_ends_at = $2 WHERE id = $1",
+             trial_ends_at = $2, invoice_cents = 99900 WHERE id = $1",
             vec![me.into(), (day + Duration::days(14)).into()],
         )
         .await;
@@ -300,7 +300,7 @@ async fn week_counts_excludes_internal() {
         sql(
             &ctx,
             "UPDATE organisations SET billing_status = 'active', billing_tier = 'team', billing_quantity = 2, \
-             trial_ends_at = $2 WHERE id = $1",
+             trial_ends_at = $2, invoice_cents = 59800 WHERE id = $1",
             vec![real.into(), (day + Duration::days(14)).into()],
         )
         .await;
@@ -322,7 +322,8 @@ async fn week_counts_excludes_internal() {
         let w = week(&ctx, now).await;
         assert_eq!(w.new_orgs_by_source, [("x".to_string(), 1)]);
         assert_eq!((w.trials_started, w.activated, w.converted_to_paid), (1, 1, 1));
-        assert_eq!(w.mrr_cents, 2 * 29900);
+        // The invoice, not the list price; the internal organisation's is excluded.
+        assert_eq!(w.mrr_cents, 59800);
     })
     .await;
 }

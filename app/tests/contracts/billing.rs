@@ -243,6 +243,16 @@ contract_suite! {
         assert!(matches!(gone, Err(RepoError::NotFound)), "{gone:?}");
     }
 
+    async fn record_invoice_keeps_the_newest(s) {
+        let o = org(s).await;
+        let repo = s.billing();
+        assert!(repo.record_invoice(o, 0, at(10)).await.unwrap());
+        assert!(!repo.record_invoice(o, 29900, at(5)).await.unwrap());
+        assert!(repo.record_invoice(o, 29900, at(20)).await.unwrap());
+        let gone = repo.record_invoice(Uuid::new_v4(), 0, at(30)).await;
+        assert!(matches!(gone, Err(RepoError::NotFound)), "{gone:?}");
+    }
+
     async fn record_event_dedupes(s) {
         let repo = s.billing();
         let id = format!("evt_{}", Uuid::new_v4());

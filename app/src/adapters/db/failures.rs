@@ -5,7 +5,7 @@ use sea_orm::{DatabaseConnection, FromQueryResult};
 
 use super::{db_err, ledger_storage::stmt};
 use crate::{
-    actions::runs::{mrr_cents, tidy_sources, FailureCounts, Failures, Signups, WeekCounts},
+    actions::runs::{tidy_sources, FailureCounts, Failures, Signups, WeekCounts},
     error::AppResult,
 };
 
@@ -24,9 +24,8 @@ struct Count {
 
 #[derive(FromQueryResult)]
 struct Paid {
-    kind: String,
     n: i64,
-    q: i64,
+    cents: i64,
 }
 
 impl PgFailures {
@@ -121,25 +120,21 @@ impl FailureCounts for PgFailures {
         );
         // tenancy: the operator's aggregate across all organisations; counts only.
         let paid = format!(
-            "SELECT coalesce(o.billing_tier, '') AS kind, count(*) AS n, \
-             coalesce(sum(o.billing_quantity), 0)::bigint AS q \
-             FROM organisations o WHERE o.billing_status = 'active' AND {external} GROUP BY 1"
+            "SELECT count(*) AS n, \
+             coalesce(sum(o.invoice_cents), 0)::bigint AS cents \
+             FROM organisations o WHERE o.billing_status = 'active' AND {external}"
         );
         let paid = Paid::find_by_statement(stmt(&paid, vec![]))
-            .all(&self.0)
+            .one(&self.0)
             .await
-            .map_err(db_err)?;
+            .map_err(db_err)?
+            .unwrap_or(Paid { n: 0, cents: 0 });
         Ok(WeekCounts {
             new_orgs_by_source: tidy_sources(rows.into_iter().map(|r| (r.kind, r.n)).collect()),
             trials_started: self.count2(&trials, from, until).await?,
             activated: self.count2(&activated, from, until).await?,
-            converted_to_paid: paid.iter().map(|p| p.n).sum(),
-            mrr_cents: mrr_cents(
-                &paid
-                    .iter()
-                    .map(|p| (p.kind.clone(), p.q))
-                    .collect::<Vec<_>>(),
-            ),
+            converted_to_paid: paid.n,
+            mrr_cents: paid.cents,
         })
     }
 }

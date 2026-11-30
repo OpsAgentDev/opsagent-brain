@@ -42,6 +42,7 @@ mod m20261121_000039_magic_link_new_email;
 mod m20261123_000040_org_signup_source;
 mod m20261123_000041_user_marketing_ok;
 mod m20261128_000042_cost_daily;
+mod m20261130_000043_invoice_cents;
 
 pub struct Migrator;
 
@@ -89,6 +90,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261123_000040_org_signup_source::Migration),
             Box::new(m20261123_000041_user_marketing_ok::Migration),
             Box::new(m20261128_000042_cost_daily::Migration),
+            Box::new(m20261130_000043_invoice_cents::Migration),
             // inject-above (do not remove this comment)
         ]
     }
