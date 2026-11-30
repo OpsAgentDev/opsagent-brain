@@ -32,6 +32,9 @@ pub struct Failures {
     pub failed_runs: Vec<(String, i64)>,
     /// Runs skipped because the organisation has no plan (`partial_reason = billing`).
     pub skipped_billing: Vec<(String, i64)>,
+    /// How many organisations those skips belong to: one stale test organisation must not read as
+    /// everybody being gated.
+    pub skipped_billing_orgs: i64,
 }
 
 impl Failures {
@@ -164,6 +167,34 @@ fn line(label: &str, by_kind: &[(String, i64)]) -> String {
     format!("{label}: {total} ({})", kinds.join(", "))
 }
 
+/// The skip line, with the organisation count: "203 in 1 organisation (watch_scan 203)" tells the
+/// operator a stale test account is gated, where a bare 203 reads as everybody. Runs with no
+/// organisation (global jobs) count in the total but not in the organisation count.
+fn skip_line(f: &Failures) -> String {
+    if f.skipped_billing.is_empty() {
+        return "Scans skipped for billing: 0".into();
+    }
+    let total: i64 = f.skipped_billing.iter().map(|(_, n)| n).sum();
+    let kinds: Vec<_> = f
+        .skipped_billing
+        .iter()
+        .map(|(k, n)| format!("{k} {n}"))
+        .collect();
+    let kinds = kinds.join(", ");
+    if f.skipped_billing_orgs <= 0 {
+        return format!("Scans skipped for billing: {total} ({kinds})");
+    }
+    let noun = if f.skipped_billing_orgs == 1 {
+        "organisation"
+    } else {
+        "organisations"
+    };
+    format!(
+        "Scans skipped for billing: {total} in {} {noun} ({kinds})",
+        f.skipped_billing_orgs
+    )
+}
+
 /// `days`: the per-day lines (mail, then counted failures), one each.
 fn body(s: &Signups, f: &Failures, days: &[String]) -> String {
     let days: String = days.iter().map(|d| format!("{d}\n")).collect();
@@ -174,7 +205,7 @@ fn body(s: &Signups, f: &Failures, days: &[String]) -> String {
         s.waitlist,
         line("Dead jobs", &f.dead_jobs),
         line("Failed runs", &f.failed_runs),
-        line("Scans skipped for billing", &f.skipped_billing)
+        skip_line(f)
     )
 }
 
@@ -193,23 +224,36 @@ mod tests {
             dead_jobs: vec![k("full_scan", 2), k("verify", 1)],
             failed_runs: vec![],
             skipped_billing: vec![],
+            skipped_billing_orgs: 0,
         };
         let text = body(&Signups::default(), &f, &[]);
-        assert!(
-            text.contains("Dead jobs: 3 (full_scan 2, verify 1)"),
-            "{text}"
-        );
-        assert!(text.contains("Failed runs: 0"), "{text}");
-        assert!(text.contains("Scans skipped for billing: 0"), "{text}");
-        assert!(
-            text.ends_with("Scans skipped for billing: 0\n\nDetails are in the logs."),
-            "{text}"
-        );
-        assert!(
-            text.contains("Sign-ups: 0 users, 0 organisations. Waitlist: 0.\nDead jobs"),
-            "{text}"
-        );
+        // No body in a panic message: it carries a count read from the database, and CodeQL's
+        // cleartext-logging rule treats a formatted panic as a log sink (see PR 165).
+        assert!(text.contains("Dead jobs: 3 (full_scan 2, verify 1)"));
+        assert!(text.contains("Failed runs: 0"));
+        assert!(text.contains("Scans skipped for billing: 0"));
+        assert!(text.ends_with("Scans skipped for billing: 0\n\nDetails are in the logs."));
+        assert!(text.contains("Sign-ups: 0 users, 0 organisations. Waitlist: 0.\nDead jobs"));
         assert!(!f.is_empty() && Failures::default().is_empty());
+    }
+
+    #[test]
+    fn skips_name_the_organisations_they_come_from() {
+        let one = Failures {
+            skipped_billing: vec![k("watch_scan", 203)],
+            skipped_billing_orgs: 1,
+            ..Default::default()
+        };
+        assert!(body(&Signups::default(), &one, &[])
+            .contains("Scans skipped for billing: 203 in 1 organisation (watch_scan 203)"));
+        let many = Failures {
+            skipped_billing: vec![k("watch_scan", 190), k("full_scan", 4)],
+            skipped_billing_orgs: 3,
+            ..Default::default()
+        };
+        assert!(body(&Signups::default(), &many, &[]).contains(
+            "Scans skipped for billing: 194 in 3 organisations (watch_scan 190, full_scan 4)"
+        ));
     }
 
     #[test]
@@ -226,9 +270,6 @@ mod tests {
             &[day.line(), billing.into()],
         );
         let line = "Mail on 2026-11-18: 80 sent, 2 not sent. The Resend plan stops at 100 a day.";
-        assert!(
-            text.contains(&format!("\n{line}\n{billing}\n\nDetails")),
-            "{text}"
-        );
+        assert!(text.contains(&format!("\n{line}\n{billing}\n\nDetails")));
     }
 }

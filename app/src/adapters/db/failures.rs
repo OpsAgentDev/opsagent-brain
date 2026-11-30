@@ -70,10 +70,13 @@ impl FailureCounts for PgFailures {
         let skipped = "SELECT job_type AS kind, count(*) AS n FROM runs \
              WHERE status = 'skipped' AND partial_reason = 'billing' AND finished_at >= $1 \
              GROUP BY job_type ORDER BY job_type";
+        let skipped_orgs = "SELECT count(DISTINCT organisation_id) AS n FROM runs \
+             WHERE status = 'skipped' AND partial_reason = 'billing' AND finished_at >= $1";
         Ok(Failures {
             dead_jobs: self.counts(dead, since).await?,
             failed_runs: self.counts(failed, since).await?,
             skipped_billing: self.counts(skipped, since).await?,
+            skipped_billing_orgs: self.count(skipped_orgs, since).await?,
         })
     }
 
