@@ -13,6 +13,11 @@ use crate::requests::{
 
 /// A connected connection of `org` with a due `full_scan` schedule.
 async fn due_scan(ctx: &TestApp, org: Uuid) {
+    due_job(ctx, org, "full_scan").await;
+}
+
+/// A connected connection of `org` with a due `job` schedule.
+async fn due_job(ctx: &TestApp, org: Uuid, job: &str) {
     let conn = Uuid::new_v4();
     ctx.db
         .execute_raw(stmt(
@@ -25,12 +30,13 @@ async fn due_scan(ctx: &TestApp, org: Uuid) {
     ctx.db
         .execute_raw(stmt(
             "INSERT INTO schedules (id, organisation_id, connection_id, job_type, cron_local, next_due_at) \
-             VALUES ($1, $2, $3, 'full_scan', '0 6 * * *', $4)",
+             VALUES ($1, $2, $3, $5, '0 6 * * *', $4)",
             vec![
                 Uuid::new_v4().into(),
                 org.into(),
                 conn.into(),
                 (Utc::now() - Duration::minutes(1)).into(),
+                job.into(),
             ],
         ))
         .await
@@ -63,6 +69,24 @@ async fn scheduler_skips_gated_org() {
         // The schedule moved on: the next tick adds nothing.
         tick(&ctx).await;
         assert_eq!(count(&ctx, "SELECT count(*) n FROM runs").await, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn gated_watch_scan_records_no_run() {
+    serve_with(enforced, |req, ctx| async move {
+        reset(&ctx).await;
+        let (_, _, org) = owner_org(&req, &prepare(&ctx)).await;
+        set_billing(&ctx, org, "paused", "team", 8).await;
+        due_job(&ctx, org, "watch_scan").await;
+        tick(&ctx).await;
+        assert_eq!(count(&ctx, "SELECT count(*) n FROM runs").await, 0);
+        assert_eq!(count(&ctx, JOBS).await, 0);
+        // The schedule still moved on.
+        let due = "SELECT count(*) n FROM schedules WHERE job_type = 'watch_scan' AND next_due_at > now()";
+        assert_eq!(count(&ctx, due).await, 1);
     })
     .await;
 }
