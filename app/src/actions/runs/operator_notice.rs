@@ -227,20 +227,13 @@ mod tests {
             skipped_billing_orgs: 0,
         };
         let text = body(&Signups::default(), &f, &[]);
-        assert!(
-            text.contains("Dead jobs: 3 (full_scan 2, verify 1)"),
-            "{text}"
-        );
-        assert!(text.contains("Failed runs: 0"), "{text}");
-        assert!(text.contains("Scans skipped for billing: 0"), "{text}");
-        assert!(
-            text.ends_with("Scans skipped for billing: 0\n\nDetails are in the logs."),
-            "{text}"
-        );
-        assert!(
-            text.contains("Sign-ups: 0 users, 0 organisations. Waitlist: 0.\nDead jobs"),
-            "{text}"
-        );
+        // No body in a panic message: it carries a count read from the database, and CodeQL's
+        // cleartext-logging rule treats a formatted panic as a log sink (see PR 165).
+        assert!(text.contains("Dead jobs: 3 (full_scan 2, verify 1)"));
+        assert!(text.contains("Failed runs: 0"));
+        assert!(text.contains("Scans skipped for billing: 0"));
+        assert!(text.ends_with("Scans skipped for billing: 0\n\nDetails are in the logs."));
+        assert!(text.contains("Sign-ups: 0 users, 0 organisations. Waitlist: 0.\nDead jobs"));
         assert!(!f.is_empty() && Failures::default().is_empty());
     }
 
@@ -251,24 +244,16 @@ mod tests {
             skipped_billing_orgs: 1,
             ..Default::default()
         };
-        assert!(
-            body(&Signups::default(), &one, &[])
-                .contains("Scans skipped for billing: 203 in 1 organisation (watch_scan 203)"),
-            "{}",
-            body(&Signups::default(), &one, &[])
-        );
+        assert!(body(&Signups::default(), &one, &[])
+            .contains("Scans skipped for billing: 203 in 1 organisation (watch_scan 203)"));
         let many = Failures {
             skipped_billing: vec![k("watch_scan", 190), k("full_scan", 4)],
             skipped_billing_orgs: 3,
             ..Default::default()
         };
-        assert!(
-            body(&Signups::default(), &many, &[]).contains(
-                "Scans skipped for billing: 194 in 3 organisations (watch_scan 190, full_scan 4)"
-            ),
-            "{}",
-            body(&Signups::default(), &many, &[])
-        );
+        assert!(body(&Signups::default(), &many, &[]).contains(
+            "Scans skipped for billing: 194 in 3 organisations (watch_scan 190, full_scan 4)"
+        ));
     }
 
     #[test]
@@ -285,9 +270,6 @@ mod tests {
             &[day.line(), billing.into()],
         );
         let line = "Mail on 2026-11-18: 80 sent, 2 not sent. The Resend plan stops at 100 a day.";
-        assert!(
-            text.contains(&format!("\n{line}\n{billing}\n\nDetails")),
-            "{text}"
-        );
+        assert!(text.contains(&format!("\n{line}\n{billing}\n\nDetails")));
     }
 }
