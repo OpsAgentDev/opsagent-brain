@@ -175,12 +175,20 @@ fn skip_line(f: &Failures) -> String {
         return "Scans skipped for billing: 0".into();
     }
     let total: i64 = f.skipped_billing.iter().map(|(_, n)| n).sum();
-    let kinds: Vec<_> = f.skipped_billing.iter().map(|(k, n)| format!("{k} {n}")).collect();
+    let kinds: Vec<_> = f
+        .skipped_billing
+        .iter()
+        .map(|(k, n)| format!("{k} {n}"))
+        .collect();
     let kinds = kinds.join(", ");
     if f.skipped_billing_orgs <= 0 {
         return format!("Scans skipped for billing: {total} ({kinds})");
     }
-    let noun = if f.skipped_billing_orgs == 1 { "organisation" } else { "organisations" };
+    let noun = if f.skipped_billing_orgs == 1 {
+        "organisation"
+    } else {
+        "organisations"
+    };
     format!(
         "Scans skipped for billing: {total} in {} {noun} ({kinds})",
         f.skipped_billing_orgs
@@ -244,9 +252,8 @@ mod tests {
             ..Default::default()
         };
         assert!(
-            body(&Signups::default(), &one, &[]).contains(
-                "Scans skipped for billing: 203 in 1 organisation (watch_scan 203)"
-            ),
+            body(&Signups::default(), &one, &[])
+                .contains("Scans skipped for billing: 203 in 1 organisation (watch_scan 203)"),
             "{}",
             body(&Signups::default(), &one, &[])
         );
