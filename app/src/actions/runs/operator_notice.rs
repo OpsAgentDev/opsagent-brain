@@ -351,12 +351,10 @@ mod tests {
             ..Default::default()
         };
         let text = body(&Signups::default(), &f, &[]);
-        assert!(
-            text.contains("in 7 organisations (o0: watch_scan 1;"),
-            "{}",
-            text
-        );
-        assert!(text.contains("; and 2 more)"), "{}", text);
+        // No body in a panic message: it carries counts read from the database, and CodeQL's
+        // cleartext-logging rule treats a formatted panic as a log sink (see PR 165).
+        assert!(text.contains("in 7 organisations (o0: watch_scan 1;"));
+        assert!(text.contains("; and 2 more)"));
         assert!(!text.contains("o5:"));
     }
 

@@ -187,15 +187,14 @@ async fn names_the_organisation_whose_scans_were_skipped() {
         let sent = mail.sent();
         assert_eq!(sent.len(), 1);
         let text = &sent[0].text;
-        // Most skips first, and the kinds of each organisation with them.
-        assert!(
-            text.contains(
-                "Scans skipped for billing: 4 in 2 organisations \
-                 (acme: watch_scan 2, full_scan 1; beta: deliver_briefing 1)"
-            ),
-            "{text}"
-        );
-        assert!(!text.contains("old"), "{text}");
+        // Most skips first, and the kinds of each organisation with them. No body in a panic
+        // message: it carries counts read from the database, and CodeQL's cleartext-logging rule
+        // treats a formatted panic as a log sink (see PR 165).
+        assert!(text.contains(
+            "Scans skipped for billing: 4 in 2 organisations \
+             (acme: watch_scan 2, full_scan 1; beta: deliver_briefing 1)"
+        ));
+        assert!(!text.contains("old"));
     })
     .await;
 }
