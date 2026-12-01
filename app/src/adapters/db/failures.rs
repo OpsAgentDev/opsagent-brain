@@ -5,7 +5,7 @@ use sea_orm::{DatabaseConnection, FromQueryResult};
 
 use super::{db_err, ledger_storage::stmt};
 use crate::{
-    actions::runs::{tidy_sources, FailureCounts, Failures, Signups, WeekCounts},
+    actions::runs::{tidy_sources, FailureCounts, Failures, OrgSkips, Signups, WeekCounts},
     error::AppResult,
 };
 
@@ -52,6 +52,35 @@ impl PgFailures {
             .map_err(db_err)?;
         Ok(rows.into_iter().map(|r| (r.kind, r.n)).collect())
     }
+
+    /// `(organisation slug, job type, count)` rows folded into one entry per slug, in the order the
+    /// query gave them (most skips first).
+    async fn by_org(&self, sql: &str, since: DateTime<Utc>) -> AppResult<Vec<OrgSkips>> {
+        #[derive(FromQueryResult)]
+        struct OrgKindCount {
+            kind: String,
+            why: String,
+            n: i64,
+        }
+        let rows = OrgKindCount::find_by_statement(stmt(sql, vec![since.into()]))
+            .all(&self.0)
+            .await
+            .map_err(db_err)?;
+        let mut out: Vec<OrgSkips> = Vec::new();
+        for r in rows {
+            match out.last_mut() {
+                Some(last) if last.slug == r.kind => last.by_kind.push((r.why, r.n)),
+                _ => out.push(OrgSkips {
+                    slug: r.kind,
+                    by_kind: vec![(r.why, r.n)],
+                }),
+            }
+        }
+        // Whichever organisation lost the most work first, then by slug so two nights read alike.
+        let total = |o: &OrgSkips| o.by_kind.iter().map(|(_, n)| n).sum::<i64>();
+        out.sort_by(|a, b| total(b).cmp(&total(a)).then_with(|| a.slug.cmp(&b.slug)));
+        Ok(out)
+    }
 }
 
 #[async_trait]
@@ -71,11 +100,19 @@ impl FailureCounts for PgFailures {
              GROUP BY job_type ORDER BY job_type";
         let skipped_orgs = "SELECT count(DISTINCT organisation_id) AS n FROM runs \
              WHERE status = 'skipped' AND partial_reason = 'billing' AND finished_at >= $1";
+        // The same skips per organisation, so the notice can name who is gated: its slug only,
+        // the name its own links show (see operator_notice's module note).
+        // tenancy: the operator's aggregate across all organisations; slugs and kinds only.
+        let skipped_by_org = "SELECT o.slug AS kind, r.job_type AS why, count(*) AS n FROM runs r \
+             JOIN organisations o ON o.id = r.organisation_id \
+             WHERE r.status = 'skipped' AND r.partial_reason = 'billing' AND r.finished_at >= $1 \
+             GROUP BY o.slug, r.job_type ORDER BY o.slug, count(*) DESC, r.job_type";
         Ok(Failures {
             dead_jobs: self.counts(dead, since).await?,
             failed_runs: self.counts(failed, since).await?,
             skipped_billing: self.counts(skipped, since).await?,
             skipped_billing_orgs: self.count(skipped_orgs, since).await?,
+            skipped_billing_by_org: self.by_org(skipped_by_org, since).await?,
         })
     }
 

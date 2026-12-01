@@ -2,7 +2,9 @@
 //! sign-ups and waitlist entries over the last 24 hours, then dead jobs and failed runs,
 //! the mail sent on a day near the mail plan's daily stop, the day's counted failures
 //! (`day_counts`), and scans skipped for billing (a read-only organisation). On a Monday (UTC) the mail opens with the week's marketing numbers. The subject says whether anything failed.
-//! Counts and job kinds only: no customer data.
+//! Counts and job kinds, plus the slug of an organisation whose scans were skipped: a slug is the
+//! name its own links show, and it is what lets the founder fix a gated organisation without a
+//! database read. Never its display name, a member's address or a connection's account.
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -35,6 +37,16 @@ pub struct Failures {
     /// How many organisations those skips belong to: one stale test organisation must not read as
     /// everybody being gated.
     pub skipped_billing_orgs: i64,
+    /// The same skips per organisation, by kind, oldest slug first. A slug only: see the module
+    /// note on what the mail may name.
+    pub skipped_billing_by_org: Vec<OrgSkips>,
+}
+
+/// One organisation's skipped runs, by kind. `slug` is what its own links show.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct OrgSkips {
+    pub slug: String,
+    pub by_kind: Vec<(String, i64)>,
 }
 
 impl Failures {
@@ -167,20 +179,21 @@ fn line(label: &str, by_kind: &[(String, i64)]) -> String {
     format!("{label}: {total} ({})", kinds.join(", "))
 }
 
-/// The skip line, with the organisation count: "203 in 1 organisation (watch_scan 203)" tells the
-/// operator a stale test account is gated, where a bare 203 reads as everybody. Runs with no
-/// organisation (global jobs) count in the total but not in the organisation count.
+/// The skip line, with the organisation count and, when the rows name one, the organisations
+/// themselves: "34 in 1 organisation (acme: watch_scan 30, full_scan 2)" tells the founder which
+/// account stopped scanning, where a bare count leaves them reading the database.
+/// Runs with no organisation (global jobs) count in the total but not in the organisation count.
 fn skip_line(f: &Failures) -> String {
     if f.skipped_billing.is_empty() {
         return "Scans skipped for billing: 0".into();
     }
     let total: i64 = f.skipped_billing.iter().map(|(_, n)| n).sum();
-    let kinds: Vec<_> = f
+    let kinds = f
         .skipped_billing
         .iter()
         .map(|(k, n)| format!("{k} {n}"))
-        .collect();
-    let kinds = kinds.join(", ");
+        .collect::<Vec<_>>()
+        .join(", ");
     if f.skipped_billing_orgs <= 0 {
         return format!("Scans skipped for billing: {total} ({kinds})");
     }
@@ -189,10 +202,41 @@ fn skip_line(f: &Failures) -> String {
     } else {
         "organisations"
     };
+    // The kinds again only when no row named its organisation (a global job, or a reader that
+    // does not answer the per-organisation one).
+    let inside = orgs_line(&f.skipped_billing_by_org).unwrap_or(kinds);
     format!(
-        "Scans skipped for billing: {total} in {} {noun} ({kinds})",
+        "Scans skipped for billing: {total} in {} {noun} ({inside})",
         f.skipped_billing_orgs
     )
+}
+
+/// At most this many organisations are named; the rest are counted, so the mail stays short when
+/// several trial accounts lapse on the same night.
+const NAMED_ORGS: usize = 5;
+
+/// `slug: kind n, kind n` per organisation, joined with `; `, or none when no row named one.
+fn orgs_line(orgs: &[OrgSkips]) -> Option<String> {
+    if orgs.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<String> = orgs
+        .iter()
+        .take(NAMED_ORGS)
+        .map(|o| {
+            let kinds = o
+                .by_kind
+                .iter()
+                .map(|(k, n)| format!("{k} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{}: {kinds}", o.slug)
+        })
+        .collect();
+    if orgs.len() > NAMED_ORGS {
+        parts.push(format!("and {} more", orgs.len() - NAMED_ORGS));
+    }
+    Some(parts.join("; "))
 }
 
 /// `days`: the per-day lines (mail, then counted failures), one each.
@@ -225,6 +269,7 @@ mod tests {
             failed_runs: vec![],
             skipped_billing: vec![],
             skipped_billing_orgs: 0,
+            skipped_billing_by_org: vec![],
         };
         let text = body(&Signups::default(), &f, &[]);
         // No body in a panic message: it carries a count read from the database, and CodeQL's
@@ -254,6 +299,65 @@ mod tests {
         assert!(body(&Signups::default(), &many, &[]).contains(
             "Scans skipped for billing: 194 in 3 organisations (watch_scan 190, full_scan 4)"
         ));
+    }
+
+    #[test]
+    fn skips_name_the_organisation_itself_when_the_rows_say_which() {
+        let one = Failures {
+            skipped_billing: vec![k("watch_scan", 30), k("full_scan", 2)],
+            skipped_billing_orgs: 1,
+            skipped_billing_by_org: vec![OrgSkips {
+                slug: "acme".into(),
+                by_kind: vec![k("watch_scan", 30), k("full_scan", 2)],
+            }],
+            ..Default::default()
+        };
+        assert!(body(&Signups::default(), &one, &[]).contains(
+            "Scans skipped for billing: 32 in 1 organisation (acme: watch_scan 30, full_scan 2)"
+        ));
+
+        let several = Failures {
+            skipped_billing: vec![k("watch_scan", 190), k("full_scan", 4)],
+            skipped_billing_orgs: 2,
+            skipped_billing_by_org: vec![
+                OrgSkips {
+                    slug: "acme".into(),
+                    by_kind: vec![k("watch_scan", 190)],
+                },
+                OrgSkips {
+                    slug: "beta".into(),
+                    by_kind: vec![k("full_scan", 4)],
+                },
+            ],
+            ..Default::default()
+        };
+        assert!(body(&Signups::default(), &several, &[]).contains(
+            "Scans skipped for billing: 194 in 2 organisations (acme: watch_scan 190; beta: full_scan 4)"
+        ));
+    }
+
+    #[test]
+    fn more_organisations_than_the_mail_names_are_counted() {
+        let orgs: Vec<OrgSkips> = (0..7)
+            .map(|i| OrgSkips {
+                slug: format!("o{i}"),
+                by_kind: vec![k("watch_scan", 1)],
+            })
+            .collect();
+        let f = Failures {
+            skipped_billing: vec![k("watch_scan", 7)],
+            skipped_billing_orgs: 7,
+            skipped_billing_by_org: orgs,
+            ..Default::default()
+        };
+        let text = body(&Signups::default(), &f, &[]);
+        assert!(
+            text.contains("in 7 organisations (o0: watch_scan 1;"),
+            "{}",
+            text
+        );
+        assert!(text.contains("; and 2 more)"), "{}", text);
+        assert!(!text.contains("o5:"));
     }
 
     #[test]

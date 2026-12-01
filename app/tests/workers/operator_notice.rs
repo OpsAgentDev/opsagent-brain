@@ -55,6 +55,28 @@ async fn skipped_run(ctx: &TestApp, job: &str, finished: DateTime<Utc>) {
     .await;
 }
 
+/// An organisation, so a skipped run can name one.
+async fn organisation(ctx: &TestApp, slug: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    sql(
+        ctx,
+        "INSERT INTO organisations (id, name, slug) VALUES ($1, $2, $2)",
+        vec![id.into(), slug.into()],
+    )
+    .await;
+    id
+}
+
+async fn skipped_run_of(ctx: &TestApp, org: Uuid, job: &str, finished: DateTime<Utc>) {
+    sql(
+        ctx,
+        "INSERT INTO runs (id, organisation_id, job_type, scheduled_at, status, finished_at, partial_reason) \
+         VALUES ($1, $2, $3, $4, 'skipped', $4, 'billing')",
+        vec![Uuid::new_v4().into(), org.into(), job.into(), finished.into()],
+    )
+    .await;
+}
+
 fn slot(hours_ago: i64) -> DateTime<Utc> {
     (Utc::now() - Duration::hours(hours_ago))
         .duration_trunc(Duration::seconds(1))
@@ -141,6 +163,39 @@ async fn reports_scans_skipped_for_billing_instead_of_a_quiet_night() {
             "{}",
             sent[0].text
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[serial]
+async fn names_the_organisation_whose_scans_were_skipped() {
+    serve(|_req, ctx| async move {
+        let mail = prepare(&ctx);
+        let now = slot(0);
+        let acme = organisation(&ctx, "acme").await;
+        let beta = organisation(&ctx, "beta").await;
+        skipped_run_of(&ctx, acme, "watch_scan", now - Duration::hours(1)).await;
+        skipped_run_of(&ctx, acme, "watch_scan", now - Duration::hours(2)).await;
+        skipped_run_of(&ctx, acme, "full_scan", now - Duration::hours(1)).await;
+        skipped_run_of(&ctx, beta, "deliver_briefing", now - Duration::hours(1)).await;
+        // Outside the window: not named.
+        let old = organisation(&ctx, "old").await;
+        skipped_run_of(&ctx, old, "full_scan", now - Duration::hours(30)).await;
+        let run = night(&ctx, now).await;
+        perform(&ctx, JobKind::OperatorNotice, run).await.unwrap();
+        let sent = mail.sent();
+        assert_eq!(sent.len(), 1);
+        let text = &sent[0].text;
+        // Most skips first, and the kinds of each organisation with them.
+        assert!(
+            text.contains(
+                "Scans skipped for billing: 4 in 2 organisations \
+                 (acme: watch_scan 2, full_scan 1; beta: deliver_briefing 1)"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("old"), "{text}");
     })
     .await;
 }
