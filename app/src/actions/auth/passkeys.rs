@@ -6,9 +6,8 @@ use axum::http::StatusCode;
 use opsagent_core::{audit::AuditEntry, passkey::StoredPasskey, repo::Clock};
 use uuid::Uuid;
 use webauthn_rs::prelude::{
-    CreationChallengeResponse, DiscoverableAuthentication, DiscoverableKey, Passkey,
-    PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential,
-    RequestChallengeResponse, Webauthn,
+    CreationChallengeResponse, DiscoverableAuthentication, Passkey, PasskeyRegistration,
+    PublicKeyCredential, RegisterPublicKeyCredential, RequestChallengeResponse, Webauthn,
 };
 use webauthn_rs_proto::ResidentKeyRequirement;
 
@@ -48,10 +47,7 @@ impl Passkeys {
             .await?
             .ok_or(AppError::Unauthenticated)?;
         let existing = self.uow.passkeys().for_user(user_id).await?;
-        let exclude = existing
-            .into_iter()
-            .map(|p| p.credential_id.into())
-            .collect();
+        let exclude = existing.into_iter().map(|p| p.credential_id).collect();
         let email = user.email.as_str();
         let (mut ccr, state) = self
             .webauthn
@@ -147,11 +143,7 @@ impl Passkeys {
         })?;
         let result = self
             .webauthn
-            .finish_discoverable_authentication(
-                credential,
-                state,
-                &[DiscoverableKey::from(&passkey)],
-            )
+            .finish_discoverable_authentication_v2(credential, state, &passkey)
             .map_err(|e| {
                 tracing::info!(error = %e, "passkey assertion rejected");
                 passkey_invalid()
