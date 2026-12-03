@@ -55,7 +55,7 @@ thiserror = "2"
 rmcp = { version = "3.7", default-features = false, features = ["server", "transport-streamable-http-server"] }
 schemars = "1"
 webauthn-rs = { version = "0.5", features = ["danger-allow-state-serialisation", "conditional-ui"] }
-webauthn-rs-proto = "0.5"
+webauthn-rs-proto = "0.6"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 [[bin]]
