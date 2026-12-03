@@ -795,9 +795,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sdk-elasticloadbalancingv2"
-version = "1.131.0"
+version = "1.132.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10cfdd6b51894d5a34ce94ec714b16097ed910e464a3d2ebc30db9c1eac2439b"
+checksum = "60945b9dd6af0191fdfda144f2600608730b36e32600c396aa1ccf90a231f235"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
