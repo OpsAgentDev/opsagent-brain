@@ -15,3 +15,9 @@ updates:
   - package-ecosystem: docker
     directory: /deploy/backup
     schedule: { interval: weekly }
+    # The backup image's Postgres major is the database's restore path: production runs 18 and a
+    # restore from a newer major's dump has not been drilled. Majors are bumped by hand, after the
+    # drill (hub DECISIONS.md, 2026-12-04); minors and the base-image digest still come through.
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
