@@ -172,7 +172,7 @@ async fn register_and_list_with_soft_authenticator() {
     .await;
 }
 
-type Soft = WebauthnAuthenticator<SoftPasskey>;
+type Soft = SoftPasskey;
 
 /// Registers a passkey named "Work laptop" with a software authenticator for the signed-in
 /// session; the authenticator, the finish body and the created passkey.
@@ -186,7 +186,7 @@ async fn register(req: &TestServer, csrf: &str) -> (Soft, Value, Value) {
     // above). Finish does not depend on it, so the rest of the ceremony is still covered.
     let sel = ccr.public_key.authenticator_selection.as_mut().unwrap();
     (sel.resident_key, sel.require_resident_key) = (None, false);
-    let mut authenticator = WebauthnAuthenticator::new(SoftPasskey::new(true));
+    let mut authenticator = SoftPasskey::new(true);
     let credential = authenticator
         .do_registration(Url::parse(WEB_ORIGIN).unwrap(), ccr)
         .unwrap();
