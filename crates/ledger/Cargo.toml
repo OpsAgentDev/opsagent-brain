@@ -17,7 +17,6 @@ uuid = { version = "1", features = ["v7", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
 tracing = "0.1"
-rand = "0.8"
 
 [features]
 # Test doubles (in-memory storage, kill switch) for this and other crates' tests.
