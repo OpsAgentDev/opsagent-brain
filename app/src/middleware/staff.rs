@@ -4,7 +4,6 @@ use axum::{
     extract::FromRequestParts,
     http::{header, request::Parts},
 };
-use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::{api_error::ApiError, state::AppState};
@@ -12,11 +11,10 @@ use crate::{api_error::ApiError, state::AppState};
 /// Proof that the request carried the staff token. Reject-first: taken before the body is read.
 pub struct StaffAuth;
 
-/// `given` equals `expected` in constant time. Both are hashed first, so the comparison takes
-/// the same time whatever their lengths.
+/// `given` equals `expected`, compared in constant time over the bytes. Only a length mismatch
+/// returns early; the token is a random secret of fixed length, so its length is not a secret.
 fn token_matches(given: &str, expected: &str) -> bool {
-    let (given, expected) = (Sha256::digest(given), Sha256::digest(expected));
-    given.ct_eq(&expected).into()
+    given.as_bytes().ct_eq(expected.as_bytes()).into()
 }
 
 fn bearer(parts: &Parts) -> Option<&str> {
