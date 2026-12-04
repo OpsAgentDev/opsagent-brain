@@ -125,6 +125,26 @@ contract_suite! {
         assert!(matches!(missing, Err(RepoError::NotFound)), "{missing:?}");
     }
 
+    async fn exempt_is_a_flag_apart_from_the_billing_state(s) {
+        let (o, other) = (org(s).await, org(s).await);
+        let repo = s.billing();
+        repo.set_customer(o, "cus_x").await.unwrap();
+        repo.apply_subscription(o, &sub(B::PastDue, 2), at(10)).await.unwrap();
+        let before = repo.billing(o).await.unwrap();
+        assert!(!before.exempt);
+        repo.set_exempt(o, true).await.unwrap();
+        let on = repo.billing(o).await.unwrap();
+        assert_eq!(on, OrgBilling { exempt: true, ..before.clone() });
+        assert!(!repo.billing(other).await.unwrap().exempt, "another organisation is untouched");
+        // Webhook writes keep the flag.
+        repo.apply_subscription(o, &sub(B::Active, 2), at(20)).await.unwrap();
+        assert!(repo.billing(o).await.unwrap().exempt);
+        repo.set_exempt(o, false).await.unwrap();
+        assert!(!repo.billing(o).await.unwrap().exempt);
+        let missing = repo.set_exempt(Uuid::new_v4(), true).await;
+        assert!(matches!(missing, Err(RepoError::NotFound)), "{missing:?}");
+    }
+
     async fn apply_subscription_ignores_stale_event(s) {
         let (o, other) = (org(s).await, org(s).await);
         let repo = s.billing();

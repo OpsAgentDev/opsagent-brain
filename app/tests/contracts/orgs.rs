@@ -47,6 +47,14 @@ contract_suite! {
         assert!(s.orgs().list_for_user(stranger.id).await.unwrap().is_empty());
     }
 
+    async fn by_slug_finds_a_live_organisation_only(s) {
+        let o = org(s, "acme").await;
+        assert_eq!(s.orgs().by_slug("acme").await.unwrap(), Some(o.clone()));
+        assert!(s.orgs().by_slug("nope").await.unwrap().is_none());
+        s.orgs().soft_delete(o.id, Utc::now()).await.unwrap();
+        assert!(s.orgs().by_slug("acme").await.unwrap().is_none());
+    }
+
     async fn duplicate_slug_is_conflict(s) {
         org(s, "acme").await;
         let err = s.orgs().insert(new_org("acme")).await.unwrap_err();

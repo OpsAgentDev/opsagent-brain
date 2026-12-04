@@ -145,6 +145,8 @@ pub trait OrganisationsRepo: Send + Sync {
         slug: &str,
         user_id: Uuid,
     ) -> RepoResult<Option<(Organisation, Member)>>;
+    /// The live organisation `slug`, for staff routes outside an organisation scope.
+    async fn by_slug(&self, slug: &str) -> RepoResult<Option<Organisation>>;
     /// Live organisations `user_id` belongs to, with the role held.
     async fn list_for_user(&self, user_id: Uuid) -> RepoResult<Vec<(Organisation, Role)>>;
     async fn update(

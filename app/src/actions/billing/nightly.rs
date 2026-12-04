@@ -96,7 +96,8 @@ impl BillingSync {
     ) -> LResult<()> {
         let repo = self.uow.billing();
         let b = repo.billing(org).await.map_err(lerr)?;
-        let Some(sub) = b.subscription.as_ref() else {
+        // An exempt organisation gets no billing mail and no billing state change.
+        let Some(sub) = b.subscription.as_ref().filter(|_| !b.exempt) else {
             return Ok(());
         };
         if b.status == B::TrialEnded {
