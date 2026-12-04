@@ -48,6 +48,9 @@ pub struct BillingOut {
     /// A first checkout on `team` would start the 14-day trial; false once this
     /// organisation's creator really started one on another (deleted ones included).
     pub trial_available: bool,
+    /// Staff marked the organisation billing-exempt: it is in good standing with no trial or
+    /// card. Only staff change it.
+    pub billing_exempt: bool,
 }
 
 fn view(v: BillingView) -> BillingOut {
@@ -67,6 +70,7 @@ fn view(v: BillingView) -> BillingOut {
         over_limit: v.over_limit,
         enforced: v.enforced,
         trial_available: v.trial_available,
+        billing_exempt: v.billing_exempt,
     }
 }
 

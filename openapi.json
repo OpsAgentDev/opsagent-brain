@@ -5954,9 +5954,14 @@
           "quantity",
           "over_limit",
           "enforced",
-          "trial_available"
+          "trial_available",
+          "billing_exempt"
         ],
         "properties": {
+          "billing_exempt": {
+            "type": "boolean",
+            "description": "Staff marked the organisation billing-exempt: it is in good standing with no trial or\ncard. Only staff change it."
+          },
           "cancel_at_period_end": {
             "type": "boolean",
             "description": "Cancelled: runs to the period or trial end, then stops."

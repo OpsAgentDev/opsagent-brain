@@ -6,6 +6,7 @@ mod checkout;
 mod gate;
 mod nightly;
 mod portal;
+mod set_exempt;
 mod skip_gated;
 mod sync;
 mod webhook;
@@ -25,6 +26,7 @@ pub(crate) use checkout::create_customer;
 pub use checkout::StartCheckout;
 pub use gate::{trial_limit, BillingGate, Seat, BILLING_REQUIRED, PLAN_LIMIT, TRIAL_LIMIT};
 pub use portal::OpenPortal;
+pub use set_exempt::SetBillingExempt;
 pub use skip_gated::SkipGatedRun;
 pub use sync::{enqueue_sync, BillingSync};
 pub use webhook::HandleWebhook;
@@ -42,6 +44,7 @@ pub struct Billing {
     pub checkout: StartCheckout,
     pub change_plan: ChangePlan,
     pub portal: OpenPortal,
+    pub set_exempt: SetBillingExempt,
     pub webhook: HandleWebhook,
     pub sync: BillingSync,
     pub gate: BillingGate,
@@ -149,6 +152,8 @@ pub struct BillingView {
     pub enforced: bool,
     /// A first checkout on `team` would start the 14-day trial.
     pub trial_available: bool,
+    /// Staff marked the organisation billing-exempt: it is in good standing without a plan.
+    pub billing_exempt: bool,
 }
 
 pub struct GetBilling {
@@ -193,6 +198,7 @@ impl GetBilling {
             over_limit,
             enforced: self.settings.enforced,
             trial_available,
+            billing_exempt: b.exempt,
         })
     }
 }

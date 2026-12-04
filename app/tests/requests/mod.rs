@@ -3,6 +3,7 @@ mod ai;
 mod audit_export;
 mod auth;
 pub mod billing;
+pub mod billing_exempt;
 pub mod billing_gate;
 mod chat;
 mod connections;

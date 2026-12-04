@@ -322,6 +322,7 @@ pub fn build_actions(d: &Deps, urls: &OAuthUrls) -> Actions {
                 ),
                 change_plan: billing::ChangePlan::new(d.uow.clone(), d.billing.clone(), s.clone()),
                 portal: billing::OpenPortal::new(d.uow.clone(), d.billing.clone(), s.clone()),
+                set_exempt: billing::SetBillingExempt::new(d.uow.clone()),
                 webhook: billing::HandleWebhook::new(
                     d.uow.clone(),
                     d.billing.clone(),
@@ -814,7 +815,9 @@ pub fn scheduler(state: &AppState) -> Scheduler {
 /// (`middleware::public_stack`).
 pub fn router(state: AppState) -> AppResult<Router> {
     state.config.api_ready().map_err(internal)?;
-    let routes = controllers::health::routes().merge(controllers::openapi::routes());
+    let routes = controllers::health::routes()
+        .merge(controllers::openapi::routes())
+        .merge(controllers::staff::routes());
     #[cfg(feature = "test-support")]
     let routes = routes.merge(controllers::test_routes::routes());
     let shell = middleware::stack(routes.with_state(state.clone()), &state)?;
