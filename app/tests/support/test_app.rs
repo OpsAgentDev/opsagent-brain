@@ -120,7 +120,6 @@ impl TestApp {
         TestServer::builder()
             .save_cookies()
             .build(self.router.clone())
-            .unwrap()
     }
 
     pub fn set_mailer(&self, m: Arc<dyn Mailer>) {
