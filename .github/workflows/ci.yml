@@ -77,15 +77,22 @@ jobs:
       - run: cargo test --workspace
       - run: scripts/openapi-diff.sh
 
-  # One release build, shared by the boot jobs below.
+  # One release build, shared by the boot jobs below. No `needs: lint`: it starts at once. A red lint still fails
+  # the `ci` run, which is what deploy-aws waits on. Dependencies come from the BuildKit cache (see the Dockerfile).
   image:
-    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/build-room
-      - run: docker build -t opsagent-brain:ci .
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: opsagent-brain:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
       - run: docker save opsagent-brain:ci | gzip > brain-image.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
