@@ -1,5 +1,6 @@
 name: ci
-# Fail fast: cheap gates first, then tests and one image build, then the jobs that boot that image.
+# Lint, tests and the image build start together (the image is the longest); the jobs that boot the image wait for it.
+# Any red job fails the run, and deploy-aws only follows a green run.
 on:
   pull_request:
   push:
@@ -28,7 +29,7 @@ env:
   REDIS_URL: redis://localhost:6379
 
 jobs:
-  # Seconds for the scripts and fmt, minutes for clippy. Everything else waits on this.
+  # Seconds for the scripts and fmt, minutes for clippy.
   lint:
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -49,7 +50,6 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   test:
-    needs: lint
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
