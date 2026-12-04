@@ -92,7 +92,8 @@ jobs:
           load: true
           tags: opsagent-brain:ci
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Written on main only, like rust-cache: PR branches read it but do not fill the 10 GB cache.
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}
       - run: docker save opsagent-brain:ci | gzip > brain-image.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
