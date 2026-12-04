@@ -1,7 +1,19 @@
 # syntax=docker/dockerfile:1
 # Bases are pinned by digest; Dependabot (docker) bumps tag and digest together.
-FROM rust:1.100-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 AS builder
+FROM rust:1.100-bookworm@sha256:49b7b30d7c9511319995d1d5f6ad7a1859588064d6d8cb67dac487c548d71d86 AS chef
+# cargo-chef splits the build in two: third-party dependencies (the AWS SDK, minutes of compile) in a
+# layer keyed only by Cargo.toml/Cargo.lock, then our own crates. CI caches that layer, so an ordinary
+# change recompiles only our code. The version is pinned; the cold result is the same binary.
+RUN cargo install cargo-chef --version 0.1.78 --locked
 WORKDIR /src
+
+FROM chef AS planner
+COPY . .
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS builder
+COPY --from=planner /src/recipe.json recipe.json
+RUN cargo chef cook --release --recipe-path recipe.json -p opsagent-brain --bin opsagent-brain
 COPY . .
 # No BuildKit cache mounts: api, worker and scheduler all build from this file.
 RUN cargo build --release -p opsagent-brain --bin opsagent-brain \
