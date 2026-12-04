@@ -142,12 +142,19 @@ pub struct OrgBilling {
     /// The highest quantity paid for in the current period (reset to the subscription's
     /// quantity when a new period starts); an increase up to it is not charged again.
     pub paid_quantity: Option<i32>,
+    /// Staff marked the organisation billing-exempt (billing.md items 19 to 23): never gated,
+    /// no trial or plan limit. The stored `status` is not touched by it.
+    pub exempt: bool,
 }
 
 impl OrgBilling {
-    /// `BillingStatus::in_good_standing` at `now`, except a `past_due` that started
-    /// `PAUSE_AFTER_DAYS` or more ago (the nightly has not paused it yet).
+    /// Always for an exempt organisation; otherwise `BillingStatus::in_good_standing` at `now`,
+    /// except a `past_due` that started `PAUSE_AFTER_DAYS` or more ago (the nightly has not
+    /// paused it yet).
     pub fn in_good_standing(&self, now: DateTime<Utc>) -> bool {
+        if self.exempt {
+            return true;
+        }
         let cutoff = now - chrono::Duration::days(PAUSE_AFTER_DAYS);
         let overdue = self.status == BillingStatus::PastDue
             && self.past_due_since.is_some_and(|t| t <= cutoff);
@@ -279,6 +286,10 @@ pub trait BillingRepo: Send + Sync {
     async fn billing(&self, organisation_id: Uuid) -> RepoResult<OrgBilling>;
 
     async fn set_customer(&self, organisation_id: Uuid, customer_id: &str) -> RepoResult<()>;
+
+    /// Sets the staff-controlled `exempt` flag and nothing else of the billing state.
+    /// `NotFound` for an unknown or deleted organisation.
+    async fn set_exempt(&self, organisation_id: Uuid, exempt: bool) -> RepoResult<()>;
 
     /// Records the tier a plan change asked the provider for, ahead of its webhook (which still
     /// writes the tier it reports). `NotFound` without a stored subscription.
@@ -432,5 +443,26 @@ mod tests {
             ..Default::default()
         };
         assert!(active.in_good_standing(now));
+    }
+
+    #[test]
+    fn an_exempt_organisation_is_in_good_standing_in_every_state() {
+        let now = Utc::now();
+        for status in BillingStatus::ALL {
+            let b = OrgBilling {
+                status,
+                past_due_since: Some(now - chrono::Duration::days(30)),
+                exempt: true,
+                ..Default::default()
+            };
+            assert!(b.in_good_standing(now), "{status:?}");
+            let not_exempt = OrgBilling { exempt: false, ..b };
+            assert_eq!(
+                not_exempt.in_good_standing(now),
+                status.in_good_standing() && status != BillingStatus::PastDue,
+                "{status:?}"
+            );
+        }
+        assert!(!OrgBilling::default().exempt);
     }
 }

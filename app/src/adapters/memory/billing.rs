@@ -43,6 +43,13 @@ impl BillingRepo for MemStore {
         Ok(())
     }
 
+    async fn set_exempt(&self, organisation_id: Uuid, exempt: bool) -> RepoResult<()> {
+        let mut s = self.state();
+        s.live(organisation_id).ok_or(RepoError::NotFound)?;
+        s.billing_mut(organisation_id)?.billing.exempt = exempt;
+        Ok(())
+    }
+
     async fn set_tier(&self, organisation_id: Uuid, tier: Tier) -> RepoResult<()> {
         let mut s = self.state();
         let sub = s

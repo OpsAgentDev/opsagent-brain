@@ -82,7 +82,8 @@ impl BillingGate {
     }
 
     /// `true` when the organisation's scans, deliveries and writes are stopped: enforced and
-    /// not in good standing (`OrgBilling::in_good_standing`).
+    /// not in good standing (`OrgBilling::in_good_standing`, which an exempt organisation
+    /// always is).
     pub async fn gated(&self, r: &dyn Repos, organisation_id: Uuid) -> AppResult<bool> {
         if !self.enforced {
             return Ok(false);
@@ -112,7 +113,7 @@ impl BillingGate {
             return Ok(None);
         }
         let b = r.billing().billing(organisation_id).await?;
-        if b.status != BillingStatus::Trialing {
+        if b.exempt || b.status != BillingStatus::Trialing {
             return Ok(None);
         }
         let since = b.subscription.and_then(|s| s.current_period_start);
@@ -179,6 +180,9 @@ impl BillingGate {
             return Ok(());
         }
         let b = r.billing().billing(organisation_id).await?;
+        if b.exempt {
+            return Ok(());
+        }
         let Some(limits) = b.subscription.and_then(|s| s.tier).map(plan_limits) else {
             return Ok(());
         };
@@ -208,4 +212,102 @@ pub fn trial_limit() -> AppError {
         TRIAL_LIMIT,
         "A trial covers one connection; subscribe to add more.",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use opsagent_core::billing::{BillingRepo, BillingStatus, SubscriptionState, Tier};
+
+    use super::*;
+    use crate::{
+        actions::orgs::test_support::owned_org,
+        adapters::memory::{FixedClock, MemStore},
+    };
+
+    fn gate(enforced: bool) -> BillingGate {
+        BillingGate::new(enforced, Arc::new(FixedClock(Utc::now())))
+    }
+
+    async fn org(store: &MemStore) -> Uuid {
+        owned_org(store, "boss@example.com", "Acme").await.1.id
+    }
+
+    /// An organisation whose subscription is `status` on `tier`.
+    async fn subscribe(store: &MemStore, org: Uuid, status: BillingStatus, tier: Tier) {
+        let sub = SubscriptionState {
+            subscription_id: "sub_1".into(),
+            status,
+            tier: Some(tier),
+            quantity: 1,
+            trial_ends_at: None,
+            current_period_start: Some(Utc::now()),
+            current_period_end: None,
+            cancel_at_period_end: false,
+        };
+        store
+            .apply_subscription(org, &sub, Utc::now())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn exempt_is_never_gated_and_has_no_limits() {
+        let store = MemStore::default();
+        let id = org(&store).await;
+        let g = gate(true);
+        assert!(
+            g.gated(&store, id).await.unwrap(),
+            "status none is read-only"
+        );
+        assert!(g.require_writable(&store, id).await.is_err());
+
+        store.set_exempt(id, true).await.unwrap();
+        assert!(!g.gated(&store, id).await.unwrap());
+        g.require_writable(&store, id).await.unwrap();
+        g.require_connection_room(&store, id).await.unwrap();
+        g.require_plan_room(&store, id, Seat::Invite).await.unwrap();
+        assert!(!g.trial_refuses_account(&store, id, "aws:2").await.unwrap());
+        // The stored billing state is untouched.
+        let b = BillingRepo::billing(&store, id).await.unwrap();
+        assert_eq!(b.status, BillingStatus::None);
+        assert!(b.subscription.is_none() && b.customer_id.is_none());
+
+        store.set_exempt(id, false).await.unwrap();
+        assert!(
+            g.gated(&store, id).await.unwrap(),
+            "clearing restores the gate"
+        );
+    }
+
+    #[tokio::test]
+    async fn exempt_skips_the_trial_and_plan_limits_of_a_subscription() {
+        let store = MemStore::default();
+        let id = org(&store).await;
+        let g = gate(true);
+        for (status, tier) in [
+            (BillingStatus::Trialing, Tier::Team),
+            (BillingStatus::Active, Tier::Starter),
+            (BillingStatus::Canceled, Tier::Starter),
+        ] {
+            subscribe(&store, id, status, tier).await;
+            store.set_exempt(id, true).await.unwrap();
+            assert!(!g.gated(&store, id).await.unwrap(), "{status:?}");
+            g.require_connection_room(&store, id).await.unwrap();
+            g.require_plan_room(&store, id, Seat::Member).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn the_flag_is_a_no_op_while_billing_is_not_enforced() {
+        let store = MemStore::default();
+        let id = org(&store).await;
+        store.set_exempt(id, true).await.unwrap();
+        assert!(!gate(false).gated(&store, id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn set_exempt_refuses_an_unknown_organisation() {
+        let err = MemStore::default().set_exempt(Uuid::new_v4(), true).await;
+        assert!(matches!(err, Err(opsagent_core::repo::RepoError::NotFound)));
+    }
 }

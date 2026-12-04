@@ -31,7 +31,7 @@ impl MemState {
         o.ok_or(RepoError::NotFound)
     }
 
-    fn live(&self, organisation_id: Uuid) -> Option<&Organisation> {
+    pub(super) fn live(&self, organisation_id: Uuid) -> Option<&Organisation> {
         self.orgs
             .iter()
             .find(|o| o.id == organisation_id && o.deleted_at.is_none())
@@ -85,6 +85,15 @@ impl OrganisationsRepo for MemStore {
             .iter()
             .find(|m| m.organisation_id == o.id && m.user_id == user_id);
         m.map(|m| Ok((o.clone(), s.member(m)?))).transpose()
+    }
+
+    async fn by_slug(&self, slug: &str) -> RepoResult<Option<Organisation>> {
+        let s = self.state();
+        let found = s
+            .orgs
+            .iter()
+            .find(|o| o.slug == slug && o.deleted_at.is_none());
+        Ok(found.cloned())
     }
 
     async fn list_for_user(&self, user_id: Uuid) -> RepoResult<Vec<(Organisation, Role)>> {

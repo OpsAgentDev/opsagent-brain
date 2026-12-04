@@ -98,6 +98,7 @@ impl<C: Conn> OrganisationsRepo for Pg<C> {
             current_period_start: Set(None),
             current_period_end: Set(None),
             past_due_since: Set(None),
+            billing_exempt: Set(false),
             billing_event_at: Set(None),
             payment_event_at: Set(None),
             kek_version: Set(Some(new.kek_version)),
@@ -154,6 +155,17 @@ impl<C: Conn> OrganisationsRepo for Pg<C> {
             return Ok(None);
         };
         Ok(self.member_in(o.id, user_id).await?.map(|m| (org(o), m)))
+    }
+
+    async fn by_slug(&self, slug: &str) -> RepoResult<Option<Organisation>> {
+        // tenancy: staff lookup of the organisation itself by its unique slug; no tenant data.
+        let found = organisations::Entity::find()
+            .filter(organisations::Column::Slug.eq(slug))
+            .filter(organisations::Column::DeletedAt.is_null())
+            .one(self.db())
+            .await
+            .map_err(db_err)?;
+        Ok(found.map(org))
     }
 
     async fn list_for_user(&self, user_id: Uuid) -> RepoResult<Vec<(Organisation, Role)>> {

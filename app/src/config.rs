@@ -112,6 +112,9 @@ pub struct Config {
     /// Cloudflare Turnstile secret; required in production. `None` outside it checks nothing.
     pub turnstile_secret_key: Option<String>,
     pub turnstile_api_base: String,
+    /// Bearer token for the staff API (`/v1/staff/*`, billing.md item 21). `None` (unset or
+    /// empty): those routes answer 404. A secret: never log it.
+    pub staff_api_token: Option<String>,
     /// `None`: no OpsAgent model key (`ai_unavailable`).
     pub opsagent: Option<OpsAgentConnection>,
     pub opsagent_backup: Option<OpsAgentConnection>,
@@ -261,6 +264,7 @@ impl Config {
             )),
             turnstile_secret_key: get("TURNSTILE_SECRET_KEY"),
             turnstile_api_base: s("TURNSTILE_API_BASE", crate::adapters::turnstile::API_BASE),
+            staff_api_token: get("STAFF_API_TOKEN"),
             opsagent,
             opsagent_backup,
             allow_private,
@@ -520,6 +524,16 @@ mod tests {
         assert_eq!(c.turnstile_api_base, "https://challenges.cloudflare.com");
         let c = cfg(&[("TURNSTILE_API_BASE", "http://127.0.0.1:1")]);
         assert_eq!(c.turnstile_api_base, "http://127.0.0.1:1");
+    }
+
+    #[test]
+    fn the_staff_token_is_optional_and_empty_counts_as_unset() {
+        assert_eq!(cfg(&[]).staff_api_token, None);
+        assert_eq!(cfg(&[("STAFF_API_TOKEN", "")]).staff_api_token, None);
+        let c = cfg(&[("STAFF_API_TOKEN", "staff-token")]);
+        assert_eq!(c.staff_api_token.as_deref(), Some("staff-token"));
+        // Production does not require it: unset leaves the staff routes off.
+        assert_eq!(cfg(&production(&[])).staff_api_token, None);
     }
 
     #[test]

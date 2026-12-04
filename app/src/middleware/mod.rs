@@ -6,6 +6,7 @@ pub mod csrf;
 pub mod org_scope;
 pub mod request_span;
 pub mod session;
+pub mod staff;
 
 use std::{any::Any, time::Duration};
 

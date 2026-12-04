@@ -12,7 +12,7 @@ use super::{db_err, Conn, Pg};
 
 const BILLING: &str = "SELECT stripe_customer_id, stripe_subscription_id, billing_status, \
   billing_tier, billing_quantity, trial_ends_at, current_period_start, current_period_end, \
-  past_due_since, paid_quantity, cancel_at_period_end FROM organisations WHERE id = $1";
+  past_due_since, paid_quantity, cancel_at_period_end, billing_exempt FROM organisations WHERE id = $1";
 
 /// Skips events older than the last one applied; a `past_due` event leaves `paused` (set by
 /// `billing_sync`) in place, and `past_due_since` keeps the first past-due instant.
@@ -81,6 +81,7 @@ fn billing_of(r: &QueryResult) -> RepoResult<OrgBilling> {
         status,
         past_due_since: get(r, "past_due_since")?,
         paid_quantity: get(r, "paid_quantity")?,
+        exempt: get(r, "billing_exempt")?,
     })
 }
 
@@ -146,6 +147,17 @@ impl<C: Conn> BillingRepo for Pg<C> {
             .await
             .map_err(db_err)?;
         match r.rows_affected() {
+            0 => Err(RepoError::NotFound),
+            _ => Ok(()),
+        }
+    }
+
+    async fn set_exempt(&self, organisation_id: Uuid, exempt: bool) -> RepoResult<()> {
+        let sql = "UPDATE organisations SET billing_exempt = $2, updated_at = now() \
+          WHERE id = $1 AND deleted_at IS NULL";
+        let values = vec![organisation_id.into(), exempt.into()];
+        let r = self.db().execute_raw(stmt(sql, values));
+        match r.await.map_err(db_err)?.rows_affected() {
             0 => Err(RepoError::NotFound),
             _ => Ok(()),
         }

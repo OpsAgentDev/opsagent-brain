@@ -43,6 +43,7 @@ mod m20261123_000040_org_signup_source;
 mod m20261123_000041_user_marketing_ok;
 mod m20261128_000042_cost_daily;
 mod m20261130_000043_invoice_cents;
+mod m20261204_000044_billing_exempt;
 
 pub struct Migrator;
 
@@ -91,6 +92,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261123_000041_user_marketing_ok::Migration),
             Box::new(m20261128_000042_cost_daily::Migration),
             Box::new(m20261130_000043_invoice_cents::Migration),
+            Box::new(m20261204_000044_billing_exempt::Migration),
             // inject-above (do not remove this comment)
         ]
     }

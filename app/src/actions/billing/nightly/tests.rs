@@ -165,6 +165,25 @@ async fn a_cancelled_trial_gets_no_reminder() {
 }
 
 #[tokio::test]
+async fn an_exempt_organisation_gets_no_billing_mail_and_no_status_change() {
+    let (store, mail) = (MemStore::default(), Arc::new(CaptureMailer::default()));
+    let (_, org) = owned_org(&store, "o@example.com", "Acme").await;
+    let ends = Utc.with_ymd_and_hms(2026, 11, 12, 10, 0, 0).unwrap();
+    let past_due = sub(B::PastDue, ends);
+    store
+        .apply_subscription(org.id, &past_due, ends - Duration::days(30))
+        .await
+        .unwrap();
+    store.set_exempt(org.id, true).await.unwrap();
+    // 10 days past due would pause it and send the paused notice; a trial reminder is due too.
+    night(&store, &mail, ends + Duration::days(10)).await;
+    night(&store, &mail, ends - Duration::hours(6)).await;
+    assert!(mail.sent().is_empty(), "{:?}", mail.sent());
+    let b = BillingRepo::billing(&store, org.id).await.unwrap();
+    assert_eq!(b.status, B::PastDue);
+}
+
+#[tokio::test]
 async fn trial_reminders_day_12_and_14_once() {
     let (store, mail) = (MemStore::default(), Arc::new(CaptureMailer::default()));
     let (_, org) = owned_org(&store, "o@example.com", "Acme").await;
