@@ -6,7 +6,7 @@ use opsagent_core::{
     repo::RepoError,
 };
 use opsagent_secrets::{generate_dek, Kek};
-use rand::RngCore;
+use rand::TryRng;
 use uuid::Uuid;
 
 use super::{valid_name, valid_timezone};
@@ -95,7 +95,9 @@ impl CreateOrg {
 /// `slug` with a random 6-hex suffix, for a name whose slug is taken.
 fn suffixed(slug: &str) -> String {
     let mut b = [0u8; 3];
-    rand::rngs::OsRng.fill_bytes(&mut b);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut b)
+        .expect("OS random source unavailable");
     format!("{slug}-{:02x}{:02x}{:02x}", b[0], b[1], b[2])
 }
 

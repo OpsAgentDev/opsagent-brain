@@ -1,12 +1,14 @@
 //! Single-use link tokens (sign-in, invites, confirmations): random, stored only as a hash.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
-use rand::RngCore;
+use rand::TryRng;
 use sha2::{Digest, Sha256};
 
 /// 32 random bytes, base64url. Only the hash is stored.
 pub fn new_token() -> String {
     let mut b = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut b);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut b)
+        .expect("OS random source unavailable");
     B64.encode(b)
 }
 
@@ -29,6 +31,9 @@ pub fn code_hash(secret: &str, token_hash: &str, code: &str) -> String {
 
 /// 6 digits, uniform over `000000`..=`999999`.
 pub fn new_code() -> String {
-    use rand::Rng;
-    format!("{:06}", rand::rngs::OsRng.gen_range(0..1_000_000))
+    use rand::{rand_core::UnwrapErr, RngExt};
+    format!(
+        "{:06}",
+        UnwrapErr(rand::rngs::SysRng).random_range(0..1_000_000)
+    )
 }

@@ -3,7 +3,7 @@ use aes_gcm::{
     aead::{Aead, Payload},
     Aes256Gcm, KeyInit, Nonce,
 };
-use rand::RngCore;
+use rand::TryRng;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -34,14 +34,18 @@ pub struct Sealed {
 
 pub fn generate_dek() -> Zeroizing<[u8; 32]> {
     let mut k = Zeroizing::new([0u8; 32]);
-    rand::rngs::OsRng.fill_bytes(&mut *k);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut *k)
+        .expect("OS random source unavailable");
     k
 }
 
 /// AES-256-GCM with a fresh random 96-bit nonce and `aad` bound in.
 pub(crate) fn encrypt(key: &[u8; 32], plaintext: &[u8], aad: &[u8]) -> Sealed {
     let mut nonce = [0u8; 12];
-    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut nonce)
+        .expect("OS random source unavailable");
     let ciphertext = Aes256Gcm::new(key.into())
         .encrypt(
             &Nonce::from(nonce),
