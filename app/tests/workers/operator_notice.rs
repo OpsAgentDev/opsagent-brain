@@ -1,5 +1,6 @@
 //! The nightly operator notice over real `jobs` and `runs` rows.
 use chrono::{DateTime, Duration, DurationRound, Utc};
+use opsagent_brain::actions::runs::NoticeFrequency;
 use opsagent_brain::adapters::db::ledger_storage::PgStorage;
 use opsagent_core::run::{RunKey, RunStatus};
 use opsagent_ledger::{JobKind, RunChunkedOptions, Storage};
@@ -428,6 +429,79 @@ async fn week_counts_sanitises_source() {
         .await;
         let w = week(&ctx, now).await;
         assert_eq!(w.new_orgs_by_source, [("hnignoreprevious".to_string(), 1)]);
+    })
+    .await;
+}
+
+/// A Monday 05:00 UTC slot in the last few weeks, `weeks_ago` weeks back, plus `plus_days`.
+fn monday(weeks_ago: i64, plus_days: i64) -> DateTime<Utc> {
+    use chrono::Datelike;
+    let now = slot(0);
+    let back = i64::from(now.weekday().num_days_from_monday());
+    let day = now - Duration::days(back + 7 * weeks_ago);
+    day.date_naive().and_hms_opt(5, 0, 0).unwrap().and_utc() + Duration::days(plus_days)
+}
+
+#[tokio::test]
+#[serial]
+async fn weekly_mails_a_seven_day_summary_on_monday_and_only_failures_between() {
+    let weekly = |c: &mut opsagent_brain::config::Config| {
+        c.operator_notice_frequency = NoticeFrequency::Weekly;
+    };
+    serve_with(weekly, |_req, ctx| async move {
+        let mail = prepare(&ctx);
+        let mon = monday(1, 0);
+        sql(
+            &ctx,
+            "INSERT INTO waitlist_entries (id, email, created_at) VALUES ($1, 'w@example.com', $2)",
+            vec![Uuid::new_v4().into(), (mon - Duration::days(5)).into()],
+        )
+        .await;
+        let run = night(&ctx, mon).await;
+        perform(&ctx, JobKind::OperatorNotice, run).await.unwrap();
+        let sent = mail.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].subject, "OpsAgent: weekly notice, nothing failed");
+        assert!(
+            sent[0].text.contains("In the last 7 days:"),
+            "{}",
+            sent[0].text
+        );
+        assert!(sent[0].text.contains("Waitlist: 1."), "{}", sent[0].text);
+
+        // A quiet Tuesday sends nothing, and the run still ends done.
+        let tue = night(&ctx, mon + Duration::days(1)).await;
+        perform(&ctx, JobKind::OperatorNotice, tue).await.unwrap();
+        assert_eq!(mail.sent().len(), 1);
+
+        // Scans skipped for billing alone wait for the next summary.
+        skipped_run(
+            &ctx,
+            "watch_scan",
+            mon + Duration::days(2) - Duration::hours(1),
+        )
+        .await;
+        let wed = night(&ctx, mon + Duration::days(2)).await;
+        perform(&ctx, JobKind::OperatorNotice, wed).await.unwrap();
+        assert_eq!(mail.sent().len(), 1);
+
+        // A failure does not wait for Monday.
+        failed_run(
+            &ctx,
+            "billing_sync",
+            mon + Duration::days(3) - Duration::hours(1),
+        )
+        .await;
+        let thu = night(&ctx, mon + Duration::days(3)).await;
+        perform(&ctx, JobKind::OperatorNotice, thu).await.unwrap();
+        let sent = mail.sent();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1].subject, "OpsAgent: failures in the last 24 hours");
+        assert!(
+            sent[1].text.contains("Failed runs: 1 (billing_sync 1)"),
+            "{}",
+            sent[1].text
+        );
     })
     .await;
 }

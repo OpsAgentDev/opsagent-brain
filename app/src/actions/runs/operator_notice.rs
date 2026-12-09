@@ -1,7 +1,13 @@
-//! The nightly operator notice, mailed to the contact address once every night: new
-//! sign-ups and waitlist entries over the last 24 hours, then dead jobs and failed runs,
-//! the mail sent on a day near the mail plan's daily stop, the day's counted failures
-//! (`day_counts`), and scans skipped for billing (a read-only organisation). On a Monday (UTC) the mail opens with the week's marketing numbers. The subject says whether anything failed.
+//! The operator notice, mailed to the contact address: new sign-ups and waitlist entries, then
+//! dead jobs and failed runs, the mail sent on a day near the mail plan's daily stop, the day's
+//! counted failures (`day_counts`), and scans skipped for billing (a read-only organisation).
+//! On a Monday (UTC) the mail opens with the week's marketing numbers. The subject says whether
+//! anything failed.
+//!
+//! How often is `OPERATOR_NOTICE_FREQUENCY` (`NoticeFrequency`): `weekly` (the default) mails a
+//! summary on Monday over the last 7 days; `daily` mails one every night over the last 24 hours.
+//! On a weekly night with no summary due the notice still mails when something failed, and
+//! stays silent otherwise, so a failure never waits for Monday.
 //! Counts and job kinds, plus the slug of an organisation whose scans were skipped: a slug is the
 //! name its own links show, and it is what lets the founder fix a gated organisation without a
 //! database read. Never its display name, a member's address or a connection's account.
@@ -26,6 +32,74 @@ use crate::{
     error::AppResult,
     mailers::{branded, counting::reportable_days, Mail, Mailer},
 };
+
+/// How often the notice carries its summary (sign-ups, skipped scans, the week's numbers).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeFrequency {
+    /// Monday (UTC), over the last 7 days.
+    #[default]
+    Weekly,
+    /// Every night, over the last 24 hours.
+    Daily,
+}
+
+impl std::str::FromStr for NoticeFrequency {
+    type Err = ();
+
+    fn from_str(v: &str) -> Result<Self, ()> {
+        match v.trim().to_ascii_lowercase().as_str() {
+            "weekly" => Ok(Self::Weekly),
+            "daily" => Ok(Self::Daily),
+            _ => Err(()),
+        }
+    }
+}
+
+/// What one run covers: how far back it reads and what it calls itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Window {
+    /// Whether the summary is due; a run without it mails only when something failed.
+    summary: bool,
+    days: i64,
+    /// "nightly" or "weekly", in the subject of a quiet notice.
+    name: &'static str,
+}
+
+impl Window {
+    fn of(frequency: NoticeFrequency, at: DateTime<Utc>) -> Self {
+        match frequency {
+            NoticeFrequency::Daily => Self {
+                summary: true,
+                days: 1,
+                name: "nightly",
+            },
+            NoticeFrequency::Weekly if is_monday(at) => Self {
+                summary: true,
+                days: 7,
+                name: "weekly",
+            },
+            // Only a failure mails on these nights, over the night just ended.
+            NoticeFrequency::Weekly => Self {
+                summary: false,
+                days: 1,
+                name: "nightly",
+            },
+        }
+    }
+
+    fn since(self, at: DateTime<Utc>) -> DateTime<Utc> {
+        at - Duration::days(self.days)
+    }
+
+    /// "24 hours" or "7 days", as the mail reads it.
+    fn label(self) -> String {
+        if self.days == 1 {
+            "24 hours".into()
+        } else {
+            format!("{} days", self.days)
+        }
+    }
+}
 
 /// (job kind, count), by kind.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -81,6 +155,7 @@ pub struct OperatorNotice {
     redis: redis::Client,
     mailer: Arc<dyn Mailer>,
     contact_to: String,
+    frequency: NoticeFrequency,
 }
 
 impl OperatorNotice {
@@ -91,6 +166,7 @@ impl OperatorNotice {
         redis: redis::Client,
         mailer: Arc<dyn Mailer>,
         contact_to: String,
+        frequency: NoticeFrequency,
     ) -> Self {
         Self {
             failures,
@@ -99,6 +175,7 @@ impl OperatorNotice {
             redis,
             mailer,
             contact_to,
+            frequency,
         }
     }
 
@@ -109,34 +186,33 @@ impl OperatorNotice {
     }
 
     async fn send(&self, run: &RunRow) -> LResult<ChunkOutcome> {
-        let since = run.key.scheduled_at - Duration::hours(24);
+        let at = run.key.scheduled_at;
+        let window = Window::of(self.frequency, at);
+        let since = window.since(at);
         let found = self.failures.since(since).await.map_err(lerr)?;
-        let signups = self.failures.signups_since(since).await.map_err(lerr)?;
         // The run's slot, not the clock: a resumed run reads the same two days.
-        let today = run.key.scheduled_at.date_naive();
+        let today = at.date_naive();
         let mail_days = reportable_days(&*self.mail_counts, today)
             .await
             .map_err(lerr)?;
         let mut days: Vec<String> = mail_days.iter().map(|d| d.line()).collect();
         let counted = day_counts::lines(&*self.mail_counts, today).await;
         days.extend(counted.map_err(lerr)?);
-        let subject = if !found.is_empty() || !days.is_empty() {
-            "OpsAgent: failures in the last 24 hours"
-        } else if !found.skipped_billing.is_empty() {
-            // Not a failure, but scans did not run: it must not read as a quiet night.
-            "OpsAgent: nightly notice, scans skipped for billing"
-        } else {
-            "OpsAgent: nightly notice, nothing failed"
-        };
-        let mut text = body(&signups, &found, &days);
-        if is_monday(run.key.scheduled_at) {
-            let week = self.failures.week_until(run.key.scheduled_at).await;
+        let failed = !found.is_empty() || !days.is_empty();
+        if !window.summary && !failed {
+            return Ok(outcome(false));
+        }
+        let signups = self.failures.signups_since(since).await.map_err(lerr)?;
+        let subject = subject(window, failed, !found.skipped_billing.is_empty());
+        let mut text = body(&window.label(), &signups, &found, &days);
+        if is_monday(at) {
+            let week = self.failures.week_until(at).await;
             text = format!("{}\n\n{text}", week.map_err(lerr)?.line());
         }
         let mail = Mail {
             to: self.contact_to.clone(),
-            subject: subject.into(),
-            html: Some(branded(subject, &text, None)),
+            subject: subject.clone(),
+            html: Some(branded(&subject, &text, None)),
             text,
             idempotency_key: Some(format!("operator_notice:{}", run.id)),
             ..Default::default()
@@ -160,6 +236,19 @@ impl OperatorNotice {
         .await?;
         Ok(outcome(true))
     }
+}
+
+/// The subject follows what needs attention. A quiet one names its cadence.
+fn subject(window: Window, failed: bool, skipped: bool) -> String {
+    let tail = if failed {
+        format!("failures in the last {}", window.label())
+    } else if skipped {
+        // Not a failure, but scans did not run: it must not read as a quiet night.
+        format!("{} notice, scans skipped for billing", window.name)
+    } else {
+        format!("{} notice, nothing failed", window.name)
+    };
+    format!("OpsAgent: {tail}")
 }
 
 fn outcome(mailed: bool) -> ChunkOutcome {
@@ -240,10 +329,10 @@ fn orgs_line(orgs: &[OrgSkips]) -> Option<String> {
 }
 
 /// `days`: the per-day lines (mail, then counted failures), one each.
-fn body(s: &Signups, f: &Failures, days: &[String]) -> String {
+fn body(window: &str, s: &Signups, f: &Failures, days: &[String]) -> String {
     let days: String = days.iter().map(|d| format!("{d}\n")).collect();
     format!(
-        "In the last 24 hours:\n\nSign-ups: {} users, {} organisations. Waitlist: {}.\n{}\n{}\n{}\n{days}\nDetails are in the logs.",
+        "In the last {window}:\n\nSign-ups: {} users, {} organisations. Waitlist: {}.\n{}\n{}\n{}\n{days}\nDetails are in the logs.",
         s.users,
         s.organisations,
         s.waitlist,
@@ -256,6 +345,8 @@ fn body(s: &Signups, f: &Failures, days: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
+
     use crate::mailers::counting::DayCount;
 
     fn k(s: &str, n: i64) -> (String, i64) {
@@ -271,7 +362,7 @@ mod tests {
             skipped_billing_orgs: 0,
             skipped_billing_by_org: vec![],
         };
-        let text = body(&Signups::default(), &f, &[]);
+        let text = body("24 hours", &Signups::default(), &f, &[]);
         // No body in a panic message: it carries a count read from the database, and CodeQL's
         // cleartext-logging rule treats a formatted panic as a log sink (see PR 165).
         assert!(text.contains("Dead jobs: 3 (full_scan 2, verify 1)"));
@@ -289,14 +380,14 @@ mod tests {
             skipped_billing_orgs: 1,
             ..Default::default()
         };
-        assert!(body(&Signups::default(), &one, &[])
+        assert!(body("24 hours", &Signups::default(), &one, &[])
             .contains("Scans skipped for billing: 203 in 1 organisation (watch_scan 203)"));
         let many = Failures {
             skipped_billing: vec![k("watch_scan", 190), k("full_scan", 4)],
             skipped_billing_orgs: 3,
             ..Default::default()
         };
-        assert!(body(&Signups::default(), &many, &[]).contains(
+        assert!(body("24 hours", &Signups::default(), &many, &[]).contains(
             "Scans skipped for billing: 194 in 3 organisations (watch_scan 190, full_scan 4)"
         ));
     }
@@ -312,7 +403,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert!(body(&Signups::default(), &one, &[]).contains(
+        assert!(body("24 hours", &Signups::default(), &one, &[]).contains(
             "Scans skipped for billing: 32 in 1 organisation (acme: watch_scan 30, full_scan 2)"
         ));
 
@@ -331,7 +422,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        assert!(body(&Signups::default(), &several, &[]).contains(
+        assert!(body("24 hours", &Signups::default(), &several, &[]).contains(
             "Scans skipped for billing: 194 in 2 organisations (acme: watch_scan 190; beta: full_scan 4)"
         ));
     }
@@ -350,7 +441,7 @@ mod tests {
             skipped_billing_by_org: orgs,
             ..Default::default()
         };
-        let text = body(&Signups::default(), &f, &[]);
+        let text = body("24 hours", &Signups::default(), &f, &[]);
         // No body in a panic message: it carries counts read from the database, and CodeQL's
         // cleartext-logging rule treats a formatted panic as a log sink (see PR 165).
         assert!(text.contains("in 7 organisations (o0: watch_scan 1;"));
@@ -367,11 +458,81 @@ mod tests {
         };
         let billing = "Billing on 2026-11-18: 2 organisations could not be processed.";
         let text = body(
+            "24 hours",
             &Signups::default(),
             &Failures::default(),
             &[day.line(), billing.into()],
         );
         let line = "Mail on 2026-11-18: 80 sent, 2 not sent. The Resend plan stops at 100 a day.";
         assert!(text.contains(&format!("\n{line}\n{billing}\n\nDetails")));
+    }
+
+    fn at(day: u32) -> DateTime<Utc> {
+        // 2026-12-07 is a Monday.
+        Utc.with_ymd_and_hms(2026, 12, day, 5, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn frequency_parses_weekly_and_daily_and_defaults_to_weekly() {
+        assert_eq!("weekly".parse(), Ok(NoticeFrequency::Weekly));
+        assert_eq!(" Daily ".parse(), Ok(NoticeFrequency::Daily));
+        assert_eq!("monthly".parse::<NoticeFrequency>(), Err(()));
+        assert_eq!(NoticeFrequency::default(), NoticeFrequency::Weekly);
+    }
+
+    #[test]
+    fn weekly_sends_the_summary_on_monday_over_seven_days_and_only_failures_otherwise() {
+        let monday = Window::of(NoticeFrequency::Weekly, at(7));
+        assert_eq!(
+            (monday.summary, monday.days, monday.name),
+            (true, 7, "weekly")
+        );
+        assert_eq!(monday.since(at(7)), at(7) - Duration::days(7));
+        for day in 8..=13 {
+            let w = Window::of(NoticeFrequency::Weekly, at(day));
+            assert_eq!((w.summary, w.days), (false, 1), "day {day}");
+        }
+    }
+
+    #[test]
+    fn daily_sends_the_summary_every_night_over_24_hours() {
+        for day in 7..=13 {
+            let w = Window::of(NoticeFrequency::Daily, at(day));
+            assert_eq!(
+                (w.summary, w.days, w.name),
+                (true, 1, "nightly"),
+                "day {day}"
+            );
+        }
+    }
+
+    #[test]
+    fn subject_names_failures_then_skips_then_the_cadence() {
+        let daily = Window::of(NoticeFrequency::Daily, at(8));
+        let weekly = Window::of(NoticeFrequency::Weekly, at(7));
+        assert_eq!(
+            subject(daily, true, true),
+            "OpsAgent: failures in the last 24 hours"
+        );
+        assert_eq!(
+            subject(weekly, true, false),
+            "OpsAgent: failures in the last 7 days"
+        );
+        assert_eq!(
+            subject(daily, false, true),
+            "OpsAgent: nightly notice, scans skipped for billing"
+        );
+        assert_eq!(
+            subject(weekly, false, true),
+            "OpsAgent: weekly notice, scans skipped for billing"
+        );
+        assert_eq!(
+            subject(daily, false, false),
+            "OpsAgent: nightly notice, nothing failed"
+        );
+        assert_eq!(
+            subject(weekly, false, false),
+            "OpsAgent: weekly notice, nothing failed"
+        );
     }
 }

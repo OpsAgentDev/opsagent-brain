@@ -88,6 +88,8 @@ pub struct Config {
     pub request_timeout_secs: u64,
     /// Fixed recipient of contact-form mail; never taken from a request.
     pub contact_to: String,
+    /// How often the operator notice carries its summary: `weekly` (default) or `daily`.
+    pub operator_notice_frequency: crate::actions::runs::NoticeFrequency,
     /// Empty disables billing (`billing_unavailable`).
     pub stripe_secret_key: String,
     pub stripe_webhook_secret: String,
@@ -246,6 +248,7 @@ impl Config {
             worker_shutdown_grace_secs: p(&get, "WORKER_SHUTDOWN_GRACE_SECS", "30")?,
             request_timeout_secs: p(&get, "REQUEST_TIMEOUT_SECS", "30")?,
             contact_to: s("CONTACT_TO", "info@opsagent.dev"),
+            operator_notice_frequency: p(&get, "OPERATOR_NOTICE_FREQUENCY", "weekly")?,
             stripe_secret_key: s("STRIPE_SECRET_KEY", ""),
             stripe_webhook_secret: s("STRIPE_WEBHOOK_SECRET", ""),
             stripe_price_starter: s("STRIPE_PRICE_STARTER", ""),
@@ -439,6 +442,16 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         Config::from_vars(|k| m.get(k).cloned())
+    }
+
+    #[test]
+    fn operator_notice_is_weekly_unless_set_to_daily() {
+        use crate::actions::runs::NoticeFrequency::{Daily, Weekly};
+        let weekly = vars(&[]).unwrap().operator_notice_frequency;
+        assert_eq!(weekly, Weekly);
+        let daily = vars(&[("OPERATOR_NOTICE_FREQUENCY", "daily")]).unwrap();
+        assert_eq!(daily.operator_notice_frequency, Daily);
+        assert!(vars(&[("OPERATOR_NOTICE_FREQUENCY", "hourly")]).is_err());
     }
 
     fn ok(r: Result<Config, ConfigError>) -> Config {

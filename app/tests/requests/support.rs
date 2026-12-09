@@ -17,6 +17,8 @@ pub fn test_env() {
         "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     );
     std::env::set_var("OPSAGENT_CONNECTORS", "fake");
+    // The notice tests run on any weekday; the weekly cadence has its own tests.
+    std::env::set_var("OPERATOR_NOTICE_FREQUENCY", "daily");
     std::env::set_var("OPSAGENT_TEMPLATE_BASE_URL", TEMPLATE_BASE);
     std::env::set_var("OPSAGENT_AWS_OUTBOUND_ROLE_ARN", OUTBOUND_ARN);
 }
