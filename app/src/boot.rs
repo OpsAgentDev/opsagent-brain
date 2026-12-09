@@ -511,6 +511,7 @@ pub fn build_actions(d: &Deps, urls: &OAuthUrls) -> Actions {
                 d.redis.clone(),
                 d.mailer.clone(),
                 d.config.contact_to.clone(),
+                d.config.operator_notice_frequency,
             ),
             contacts_export: runs::ContactsExport::new(
                 Arc::new(PgContactRows(d.db.clone())),
