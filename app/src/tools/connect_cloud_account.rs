@@ -13,9 +13,9 @@ struct Args {
     name: String,
 }
 
-const NEXT_STEP: &str = "Ask the person to open launch_url in a browser signed in to the AWS \
-    account, create the stack, and give you the stack output RoleArn. Then call \
-    verify_connection with this connection_id and that role_arn.";
+const NEXT_STEP: &str = "The person opens launch_url in a browser signed in to the AWS \
+    account and creates the stack. The stack output RoleArn is the role_arn that verifies this \
+    connection_id.";
 
 /// Starts connecting an AWS account: the same Action as REST's create connection.
 pub struct ConnectCloudAccountTool {
