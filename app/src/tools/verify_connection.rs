@@ -11,7 +11,7 @@ use crate::actions::connections::{GetConnection, RequestVerify};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    /// Connection id, from `connect_cloud_account` or `list_connections`.
+    /// Connection id.
     connection: String,
     /// The stack output `RoleArn`: `arn:aws:iam::<account>:role/...`.
     role_arn: String,
@@ -36,11 +36,11 @@ impl Tool for VerifyConnectionTool {
             name: "verify_connection",
             title: "Verify a cloud connection",
             description: "Tells OpsAgent the read role's ARN (the stack output RoleArn) and \
-                          queues its verification. Owners only. Returns the connection's status; \
-                          poll list_connections and read its `status` and `status_reason`. \
-                          `connected`: run_check may start the first scan. `pending` with \
-                          `access_denied`: the cloud refused the role, so check the stack \
-                          finished and the RoleArn is its output, then verify again.",
+                          queues its verification. Owners only. Returns the connection's \
+                          `status` and `status_reason` as they are when the call returns; the \
+                          verification finishes in the background. A verified connection is \
+                          `connected`. A connection the cloud refused the role for stays \
+                          `pending` with `status_reason` `access_denied`.",
             input_schema: schema_of::<Args>(),
             access: Access::Write,
             idempotent: true,

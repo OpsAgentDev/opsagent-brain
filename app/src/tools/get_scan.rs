@@ -9,7 +9,7 @@ use crate::{actions::runs::GetRun, views::runs::run_view};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    /// Run id, from `list_connections` (last scan) or `run_check`.
+    /// Run id of a scan.
     run_id: String,
 }
 

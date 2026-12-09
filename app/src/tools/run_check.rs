@@ -16,7 +16,7 @@ use crate::{
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    /// Connection id, from `list_connections`.
+    /// Connection id.
     connection: String,
 }
 
@@ -54,9 +54,11 @@ impl Tool for RunCheckTool {
         ToolSpec {
             name: "run_check",
             title: "Run a scan now",
-            description: "Queues a scan of one connection and returns its run id; poll get_scan. \
-                          It only reads the customer's cloud. At most one scan per connection per \
-                          hour: otherwise the error scan_too_soon carries the last scan's time.",
+            description: "Queues a scan of one connection and returns the run id of the queued \
+                          scan; the scan runs in the background. It only reads the customer's \
+                          cloud. At most one scan per connection per hour: a second request \
+                          within the hour fails with the error scan_too_soon, which carries the \
+                          last scan's time.",
             input_schema: schema_of::<Args>(),
             access: Access::Write,
             idempotent: false,

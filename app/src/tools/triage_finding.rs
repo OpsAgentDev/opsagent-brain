@@ -26,7 +26,7 @@ pub enum Triage {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct AcceptArgs {
-    /// Finding id, from `list_findings`.
+    /// Finding id.
     id: String,
     /// Why the risk is accepted, in the person's words: 1 to 500 characters.
     reason: String,
@@ -37,7 +37,7 @@ struct AcceptArgs {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SnoozeArgs {
-    /// Finding id, from `list_findings`.
+    /// Finding id.
     id: String,
     /// RFC 3339 time the finding comes back; in the future, at most 30 days ahead.
     until: String,
@@ -46,7 +46,7 @@ struct SnoozeArgs {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReopenArgs {
-    /// Finding id, from `list_findings`.
+    /// Finding id.
     id: String,
 }
 
@@ -117,8 +117,8 @@ impl Tool for TriageFindingTool {
                 "accept_finding",
                 "Accept a finding",
                 "Marks a finding as an accepted risk, with the reason, until a date (default 90 \
-                 days). It changes OpsAgent's record only, not the cloud account. Use it when \
-                 the person says the risk is acceptable. Returns the finding.",
+                 days). It changes OpsAgent's record only, not the cloud account. For a risk \
+                 the person has said is acceptable. Returns the finding.",
                 schema_of::<AcceptArgs>(),
             ),
             Triage::Snooze => (

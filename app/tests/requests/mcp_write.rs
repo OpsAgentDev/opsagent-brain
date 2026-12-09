@@ -373,3 +373,26 @@ async fn chat_has_no_write_tool() {
     })
     .await;
 }
+
+/// Anthropic's connector review rejects tool descriptions that instruct the agent about other
+/// tools. A description and its argument docs state what the tool does; the workflow lives in the
+/// `initialize` instructions. Pinned so a later edit does not bring it back.
+#[tokio::test]
+#[serial]
+async fn tool_texts_name_no_other_tool() {
+    serve(|_, app| async move {
+        let specs = app.state.tools.specs();
+        for spec in &specs {
+            let text = format!("{} {}", spec.description, spec.input_schema);
+            for other in specs.iter().filter(|o| o.name != spec.name) {
+                assert!(
+                    !text.contains(other.name),
+                    "{} mentions {}: {text}",
+                    spec.name,
+                    other.name
+                );
+            }
+        }
+    })
+    .await;
+}

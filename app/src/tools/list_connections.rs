@@ -34,8 +34,7 @@ impl Tool for ListConnectionsTool {
                           `connected` ones are scanned; a `disconnected` one keeps its old \
                           findings. `status_reason` says why a connection is not connected, \
                           for example `access_denied` on a `pending` one: the cloud refused \
-                          the role, so correct it and verify again. Use a connection id to \
-                          filter the other tools.",
+                          the role.",
             input_schema: schema_of::<Args>(),
             access: Access::Read,
             idempotent: true,
