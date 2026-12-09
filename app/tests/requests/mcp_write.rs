@@ -243,10 +243,9 @@ async fn owner_connects_and_verifies_a_cloud_account_and_a_member_cannot() {
         assert!(url.starts_with("https://console.aws.amazon.com/cloudformation/home"));
         assert!(url.contains("param_ExternalId="), "{url}");
         assert_eq!(c["template_version"], "4");
-        assert!(c["next_step"]
-            .as_str()
-            .unwrap()
-            .contains("verify_connection"));
+        let next_step = c["next_step"].as_str().unwrap();
+        assert!(next_step.contains("RoleArn"), "{next_step}");
+        assert!(!next_step.contains("verify_connection"), "{next_step}");
         // The same connection REST lists, pending until its role is reported.
         let rest = req
             .get(&format!("/v1/orgs/{}/connections/{id}", a.slug))
