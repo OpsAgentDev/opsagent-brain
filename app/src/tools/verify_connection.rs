@@ -132,10 +132,9 @@ mod tests {
         assert!(url.contains("quickcreate?templateURL="), "{url}");
         assert!(url.contains("param_ExternalId="), "{url}");
         assert_eq!(got["template_version"], "4");
-        assert!(got["next_step"]
-            .as_str()
-            .unwrap()
-            .contains("verify_connection"));
+        let next_step = got["next_step"].as_str().unwrap();
+        assert!(next_step.contains("RoleArn"), "{next_step}");
+        assert!(!next_step.contains("verify_connection"), "{next_step}");
         let id: Uuid = got["connection_id"].as_str().unwrap().parse().unwrap();
         let c = store.connections().get(org, id).await.unwrap().unwrap();
         assert_eq!(c.display_name.as_deref(), Some("Prod"));
