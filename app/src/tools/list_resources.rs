@@ -13,7 +13,7 @@ use crate::{actions::resources::ListResources, views::resources::summary};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    /// Connection id, from `list_connections`.
+    /// Connection id.
     connection: Option<String>,
     /// `compute`, `storage`, `database`, `identity`, `network`, `certificate`, `log`, `job` or `deployment`.
     kind: Option<String>,

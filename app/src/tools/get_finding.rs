@@ -11,7 +11,7 @@ use crate::{actions::findings::GetFinding, views::findings::detail};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    /// Finding id, from `list_findings`.
+    /// Finding id.
     id: String,
 }
 

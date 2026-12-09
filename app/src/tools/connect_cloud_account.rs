@@ -36,9 +36,9 @@ impl Tool for ConnectCloudAccountTool {
             name: "connect_cloud_account",
             title: "Connect a cloud account",
             description: "Starts connecting an AWS account to OpsAgent and returns the link that \
-                          creates its read-only role. Owners only. Every call makes a new \
-                          connection, so call it once per account. Nothing changes in AWS until \
-                          the person opens the link and creates the stack themselves.",
+                          creates its read-only role. Owners only. Every call creates a new \
+                          connection. Nothing changes in AWS until the person opens the link \
+                          and creates the stack themselves.",
             input_schema: schema_of::<Args>(),
             access: Access::Write,
             idempotent: false,

@@ -24,7 +24,7 @@ const DEFAULT_DAYS: u64 = 7;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    /// Connection id, from `list_connections`.
+    /// Connection id.
     connection: Option<String>,
     /// Look back this many days: 1 to 30, default 7.
     days: Option<u64>,

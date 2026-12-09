@@ -13,7 +13,7 @@ use crate::{actions::findings::ListFindings, views::findings::summary};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    /// Connection id, from `list_connections`.
+    /// Connection id.
     connection: Option<String>,
     /// `open` (the default), `resolved`, `accepted`, `snoozed`, `flapping`, or `all`.
     status: Option<String>,

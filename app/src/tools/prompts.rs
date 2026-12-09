@@ -148,7 +148,7 @@ async fn connection_scope(
 
 const CONNECTION_ARG: PromptArg = PromptArg {
     name: "connection",
-    description: "Connection id from list_connections; default all connections.",
+    description: "Connection id; default all connections.",
     required: false,
 };
 
@@ -246,7 +246,7 @@ impl Prompt for FixFinding {
             description: "Propose a fix for one finding, for human review. Nothing is applied.",
             args: vec![PromptArg {
                 name: "finding_id",
-                description: "Finding id from list_findings.",
+                description: "Finding id.",
                 required: true,
             }],
         }
