@@ -642,39 +642,56 @@ mod cost {
     };
     use aws_smithy_mocks::{mock, mock_client, RuleMode};
     use chrono::NaiveDate;
-    use opsagent_connectors::aws::cost::cost_daily;
+    use opsagent_connectors::aws::cost::{cost_daily, CREDITS_SERVICE};
+
+    fn group(keys: [&str; 2], amt: &str) -> Group {
+        Group::builder()
+            .keys(keys[0])
+            .keys(keys[1])
+            .metrics(
+                "UnblendedCost",
+                MetricValue::builder().amount(amt).unit("USD").build(),
+            )
+            .build()
+    }
+
+    fn day(d: &str, e: &str, groups: Vec<Group>) -> ResultByTime {
+        let mut b = ResultByTime::builder()
+            .time_period(DateInterval::builder().start(d).end(e).build().unwrap());
+        for g in groups {
+            b = b.groups(g);
+        }
+        b.build()
+    }
 
     #[tokio::test]
-    async fn one_daily_call_grouped_by_service() {
+    async fn one_daily_call_grouped_by_record_type_and_service() {
         let rule = mock!(aws_sdk_costexplorer::Client::get_cost_and_usage)
             .match_requests(|r| {
                 let p = r.time_period().unwrap();
-                let g = &r.group_by()[0];
+                let g = r.group_by();
                 r.granularity() == Some(&Granularity::Daily)
                     && r.metrics() == ["UnblendedCost"]
-                    && g.r#type() == Some(&GroupDefinitionType::Dimension)
-                    && g.key() == Some("SERVICE")
+                    && g.len() == 2
+                    && g[0].r#type() == Some(&GroupDefinitionType::Dimension)
+                    && g[0].key() == Some("RECORD_TYPE")
+                    && g[1].key() == Some("SERVICE")
                     && p.start() == "2026-10-20"
                     && p.end() == "2026-10-22"
             })
             .then_output(|| {
-                let day = |d: &str, e: &str, amt: &str| {
-                    ResultByTime::builder()
-                        .time_period(DateInterval::builder().start(d).end(e).build().unwrap())
-                        .groups(
-                            Group::builder()
-                                .keys("Amazon Elastic Compute Cloud - Compute")
-                                .metrics(
-                                    "UnblendedCost",
-                                    MetricValue::builder().amount(amt).unit("USD").build(),
-                                )
-                                .build(),
-                        )
-                        .build()
-                };
+                let ec2 = "Amazon Elastic Compute Cloud - Compute";
                 GetCostAndUsageOutput::builder()
-                    .results_by_time(day("2026-10-20", "2026-10-21", "12.5"))
-                    .results_by_time(day("2026-10-21", "2026-10-22", "13.25"))
+                    .results_by_time(day(
+                        "2026-10-20",
+                        "2026-10-21",
+                        vec![group(["Usage", ec2], "12.5")],
+                    ))
+                    .results_by_time(day(
+                        "2026-10-21",
+                        "2026-10-22",
+                        vec![group(["Usage", ec2], "13.25")],
+                    ))
                     .build()
             });
         let ce = mock_client!(aws_sdk_costexplorer, RuleMode::Sequential, [&rule]);
@@ -686,6 +703,45 @@ mod cost {
         assert_eq!(rows[0].service, "Amazon Elastic Compute Cloud - Compute");
         assert_eq!(rows[0].amount_usd, 12.5);
         assert_eq!(rows[1].amount_usd, 13.25);
+    }
+
+    #[tokio::test]
+    async fn credits_and_refunds_are_their_own_row_not_netted_into_a_service() {
+        let rule = mock!(aws_sdk_costexplorer::Client::get_cost_and_usage).then_output(|| {
+            let alb = "Amazon Elastic Load Balancing";
+            let rds = "Amazon Relational Database Service";
+            GetCostAndUsageOutput::builder()
+                .results_by_time(day(
+                    "2026-10-20",
+                    "2026-10-21",
+                    vec![
+                        group(["Usage", alb], "0.60"),
+                        group(["Tax", alb], "0.05"),
+                        group(["Usage", rds], "0.50"),
+                        group(["Credit", alb], "-0.65"),
+                        group(["Credit", rds], "-0.40"),
+                        group(["Refund", rds], "-0.10"),
+                    ],
+                ))
+                .build()
+        });
+        let ce = mock_client!(aws_sdk_costexplorer, RuleMode::Sequential, [&rule]);
+        let today = NaiveDate::from_ymd_opt(2026, 10, 21).unwrap();
+        let rows = cost_daily(&ce, 1, today).await.unwrap();
+        let amount = |s: &str| {
+            rows.iter()
+                .find(|r| r.service == s)
+                .map(|r| r.amount_usd)
+                .unwrap()
+        };
+        assert_eq!(rows.len(), 3, "one row per service plus one credits row");
+        assert!((amount("Amazon Elastic Load Balancing") - 0.65).abs() < 1e-9);
+        assert!((amount("Amazon Relational Database Service") - 0.50).abs() < 1e-9);
+        assert!((amount(CREDITS_SERVICE) + 1.15).abs() < 1e-9);
+        assert!(
+            rows.iter().map(|r| r.amount_usd).sum::<f64>().abs() < 1e-9,
+            "the rows still add up to the billed amount"
+        );
     }
 }
 
