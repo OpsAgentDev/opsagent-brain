@@ -331,7 +331,10 @@ fn untracked_data_says_not_tracked_yet_never_zero() {
         for gone in ["unknown", "not recorded", "$0.00", "would have done"] {
             assert!(!low.contains(gone), "{name} has {gone:?}: {out}");
         }
-        assert!(low.contains("0 open issues"), "{name}: {out}");
+        assert!(
+            low.contains("0 open issues; no restore test on record"),
+            "{name}: {out}"
+        );
     }
 }
 

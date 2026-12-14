@@ -123,7 +123,10 @@ contract_suite! {
         f.resolve_unseen(o, c, r3, &[], now).await.unwrap();
 
         let d = s.deliveries();
-        let snap = d.connection_snapshot(o, c).await.unwrap();
+        let snap = d
+            .connection_snapshot(o, c, chrono::Utc::now())
+            .await
+            .unwrap();
         assert_eq!((snap.id, snap.display_name.as_str()), (c, "Prod"));
         let counts = snap.counts_by_severity;
         assert_eq!((counts.critical, counts.high, counts.medium), (0, 1, 0));
@@ -143,7 +146,10 @@ contract_suite! {
         assert!(!got[0].events_since.contains(&EventKind::Resolved));
 
         let other = org_id(s, "other").await;
-        let err = d.connection_snapshot(other, c).await.unwrap_err();
+        let err = d
+            .connection_snapshot(other, c, chrono::Utc::now())
+            .await
+            .unwrap_err();
         assert!(matches!(err, RepoError::NotFound), "{err:?}");
         assert!(d.finding_snapshots(other, c, since).await.unwrap().is_empty());
     }

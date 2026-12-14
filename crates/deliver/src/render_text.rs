@@ -431,13 +431,14 @@ fn weekly_lines(w: &Weekly, esc: Fmt, label: Fmt) -> Vec<Line> {
     out
 }
 
-/// "1 open issue", with the last restore test only when one is recorded.
+/// "1 open issue", with the last restore test when one is recorded. No test is said out loud:
+/// the mail never asks AWS about restore testing, so silence would read as a tested backup.
 pub(crate) fn backups_words(b: &BackupStatus) -> String {
     let n = b.open_issues;
     let issues = format!("{n} open issue{}", if n == 1 { "" } else { "s" });
     match b.last_restore_test_on {
         Some(d) => format!("{issues}; last successful restore test {d}"),
-        None => issues,
+        None => format!("{issues}; no restore test on record"),
     }
 }
 

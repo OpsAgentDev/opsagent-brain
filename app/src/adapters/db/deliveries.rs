@@ -242,6 +242,7 @@ impl<C: Conn> DeliveriesRepo for Pg<C> {
         &self,
         organisation_id: Uuid,
         connection_id: Uuid,
+        now: DateTime<Utc>,
     ) -> RepoResult<ConnectionSnapshot> {
         let c = connections::Entity::find_by_id(connection_id)
             .filter(connections::Column::OrganisationId.eq(organisation_id))
@@ -272,6 +273,29 @@ impl<C: Conn> DeliveriesRepo for Pg<C> {
             ),
             None => (None, None, None),
         };
+        // The score a full scan recorded a week ago, for the weekly's delta. Watch scans store
+        // no score, and a connection with no scan that old has no delta to show.
+        let week_ago = now - chrono::Duration::days(7);
+        let prev = self
+            .db()
+            .query_one_raw(stmt(
+                "SELECT (checkpoint->'stats'->>'score')::float8 AS score FROM runs \
+                 WHERE organisation_id = $1 AND connection_id = $2 AND job_type = 'full_scan' \
+                 AND status IN ('done','partial') AND finished_at IS NOT NULL \
+                 AND finished_at <= $3 AND jsonb_exists(checkpoint->'stats', 'score') \
+                 ORDER BY finished_at DESC LIMIT 1",
+                vec![
+                    organisation_id.into(),
+                    connection_id.into(),
+                    week_ago.into(),
+                ],
+            ))
+            .await
+            .map_err(db_err)?;
+        let prev_score = match &prev {
+            Some(r) => get::<Option<f64>>(r, "score")?,
+            None => None,
+        };
         let status = enum_of::<ConnectionStatus>(&c.status)
             .ok_or_else(|| RepoError::Storage(format!("bad connection status: {}", c.status)))?;
         Ok(ConnectionSnapshot {
@@ -288,8 +312,7 @@ impl<C: Conn> DeliveriesRepo for Pg<C> {
             status,
             status_reason: c.status_reason,
             posture_score: Some(score),
-            // shortcut: no score history is stored yet; the weekly delta stays empty until it is.
-            prev_posture_score: None,
+            prev_posture_score: prev_score,
             counts_by_severity: counts,
             first_scan_at: first,
             last_scan_at: last,

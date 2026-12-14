@@ -382,3 +382,44 @@ async fn weekly_spend_comes_from_stored_cost_and_names_the_flagged_day() {
     })
     .await;
 }
+
+/// The posture score is compared with the one a full scan recorded a week before the send.
+#[tokio::test]
+#[serial]
+async fn weekly_posture_delta_compares_with_last_week() {
+    serve(|req, ctx| async move {
+        use chrono::{Duration, Utc};
+        let w = world(&req, &ctx, "posture@example.com").await;
+        let mail = prepare(&ctx);
+        recipient(&ctx, &w, "posture@example.com", None).await;
+        scan(&ctx, &w, Utc::now() - Duration::days(30)).await;
+        // A full scan eight days ago recorded 90; nothing is open now, so the score is 100.
+        sql(
+            &ctx,
+            "INSERT INTO runs (id, organisation_id, connection_id, job_type, scheduled_at, status, \
+             finished_at, checkpoint) \
+             VALUES ($1, $2, $3, 'full_scan', $4, 'done', $4, '{\"stats\": {\"score\": 90}}')",
+            vec![
+                Uuid::new_v4().into(),
+                w.org.into(),
+                w.conn.into(),
+                (Utc::now() - Duration::days(8)).into(),
+            ],
+        )
+        .await;
+
+        weekly(&ctx, &w, Some(w.conn)).await;
+        let sent = mail.sent();
+        assert!(
+            sent[0].text.contains("Posture score: 100 (+10)"),
+            "{}",
+            sent[0].text
+        );
+        assert!(
+            sent[0].html.as_deref().unwrap().contains("100 (+10)"),
+            "{}",
+            sent[0].html.as_deref().unwrap()
+        );
+    })
+    .await;
+}
