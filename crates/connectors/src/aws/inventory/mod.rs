@@ -295,7 +295,10 @@ async fn regional(
             rds_cluster_snapshots(&rds, t, sharing)
         ),
     );
-    protection_and_ml(&cfg, t, want, restore, out, &mut a, &mut b, &mut f).await;
+    protection_and_ml(&cfg, t, want, out, &mut a, &mut b, &mut f).await;
+    if restore && want("backup") {
+        record_restore_test(&aws_sdk_backup::Client::new(&cfg), t.region, out).await;
+    }
     let cw = aws_sdk_cloudwatch::Client::new(&cfg);
     let now = Utc::now();
     for failure in [
@@ -325,6 +328,21 @@ async fn regional(
     }
 }
 
+/// The newest restore-testing date this region reports, when the role may read it. A denied
+/// read is not a partial scan: the mail says "no restore test on record".
+async fn record_restore_test(b: &aws_sdk_backup::Client, region: &str, out: &mut Collect) {
+    match restore_test_on(b, Utc::now()).await {
+        Ok(Some(at)) => {
+            out.result.restore_test_on = Some(out.result.restore_test_on.map_or(at, |c| c.max(at)));
+        }
+        Ok(None) => {}
+        Err(e) => out
+            .result
+            .partial_errors
+            .push(service_error("backup", region, &e)),
+    }
+}
+
 /// Backups, certificates, log groups and training jobs; GPU utilisation onto `ec2`
 /// instances and backup coverage onto `ec2`, `ebs` and `rds`. Backups are read for those
 /// scopes too (coverage needs them); their resources are returned only when `backup` is wanted.
@@ -332,7 +350,6 @@ async fn protection_and_ml(
     cfg: &SdkConfig,
     t: &Target<'_>,
     want: &impl Fn(&str) -> bool,
-    restore: bool,
     out: &mut Collect,
     ec2: &mut Option<Result<Vec<Resource>>>,
     ebs: &mut Option<Result<Vec<Resource>>>,
@@ -354,20 +371,6 @@ async fn protection_and_ml(
         gate(want("logs"), log_groups(&lg, t)),
         gate(want("sagemaker"), training_jobs(&sm, t)),
     );
-    if restore && want("backup") {
-        match restore_test_on(&bk, now).await {
-            Ok(Some(at)) => {
-                out.result.restore_test_on =
-                    Some(out.result.restore_test_on.map_or(at, |c| c.max(at)));
-            }
-            Ok(None) => {}
-            Err(e) => {
-                out.result
-                    .partial_errors
-                    .push(service_error("backup", t.region, &e));
-            }
-        }
-    }
     if let Some(Ok(plans)) = bkp.as_ref() {
         for v in [&mut *ec2, &mut *ebs, &mut *rds]
             .into_iter()
