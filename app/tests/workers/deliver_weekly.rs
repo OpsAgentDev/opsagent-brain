@@ -409,10 +409,17 @@ async fn weekly_posture_delta_compares_with_last_week() {
         .await;
 
         weekly(&ctx, &w, Some(w.conn)).await;
-        let text = &mail.sent()[0].text;
-        assert!(text.contains("Posture score: 100 (+10)"), "{text}");
-        let html = mail.sent()[0].html.as_deref().unwrap();
-        assert!(html.contains("100 (+10)"), "{html}");
+        let sent = mail.sent();
+        assert!(
+            sent[0].text.contains("Posture score: 100 (+10)"),
+            "{}",
+            sent[0].text
+        );
+        assert!(
+            sent[0].html.as_deref().unwrap().contains("100 (+10)"),
+            "{}",
+            sent[0].html.as_deref().unwrap()
+        );
     })
     .await;
 }
