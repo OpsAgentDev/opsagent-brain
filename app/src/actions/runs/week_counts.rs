@@ -72,10 +72,10 @@ impl WeekCounts {
             .iter()
             .map(|(s, n)| format!("{s} {n}"))
             .collect();
-        // A subscription with no paid invoice on file (comped, or a missed webhook) would
-        // otherwise read as "paying now 1 | MRR $0", which looks like a bug.
+        // A comped plan, or a subscription whose invoice we never saw, would otherwise read as
+        // "paying now 1 | MRR $0", which looks like a bug.
         let mrr = if self.converted_to_paid > 0 && self.mrr_cents == 0 {
-            "$0 (no invoice recorded)".to_string()
+            "$0 (nothing billed)".to_string()
         } else {
             format!("${}", self.mrr_cents / 100)
         };
@@ -121,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn line_says_no_source_and_no_invoice_rather_than_reading_broken() {
+    fn line_says_no_source_and_nothing_billed_rather_than_reading_broken() {
         let w = WeekCounts {
             new_orgs_by_source: vec![],
             converted_to_paid: 1,
@@ -130,7 +130,7 @@ mod tests {
         };
         assert_eq!(
             w.line(),
-            "Week: new orgs by source: none | trials started 0 | activated 0 | paying now 1 | MRR $0 (no invoice recorded)"
+            "Week: new orgs by source: none | trials started 0 | activated 0 | paying now 1 | MRR $0 (nothing billed)"
         );
         // Nothing paying: a plain $0, nothing to explain.
         let quiet = WeekCounts::default();
