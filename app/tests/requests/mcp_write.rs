@@ -3,7 +3,7 @@
 use axum_test::TestServer;
 use chrono::{Duration, Utc};
 use opsagent_brain::{
-    actions::ai::CHAT_TOOLS,
+    actions::{ai::CHAT_TOOLS, connections::TEMPLATE_VERSION},
     models::_entities::{audit_events, connections, findings},
     tools::Access,
 };
@@ -242,7 +242,7 @@ async fn owner_connects_and_verifies_a_cloud_account_and_a_member_cannot() {
         let url = c["launch_url"].as_str().unwrap();
         assert!(url.starts_with("https://console.aws.amazon.com/cloudformation/home"));
         assert!(url.contains("param_ExternalId="), "{url}");
-        assert_eq!(c["template_version"], "4");
+        assert_eq!(c["template_version"], TEMPLATE_VERSION);
         let next_step = c["next_step"].as_str().unwrap();
         assert!(next_step.contains("RoleArn"), "{next_step}");
         assert!(!next_step.contains("verify_connection"), "{next_step}");
