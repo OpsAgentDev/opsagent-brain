@@ -331,7 +331,7 @@ async fn week_counts_groups_by_source() {
         );
         assert_eq!(
             w.line(),
-            "Week: new orgs by source hn 2, unknown 1 | trials started 0 | activated 0 | paying now 0 | MRR $0"
+            "Week: new orgs by source: hn 2, unknown 1 | trials started 0 | activated 0 | paying now 0 | MRR $0"
         );
     })
     .await;
@@ -406,7 +406,7 @@ async fn notice_has_week_block_on_monday_only() {
         assert!(
             sent[0]
                 .text
-                .starts_with("Week: new orgs by source hn 1 | trials started 0"),
+                .starts_with("Week: new orgs by source: hn 1 | trials started 0"),
             "{}",
             sent[0].text
         );

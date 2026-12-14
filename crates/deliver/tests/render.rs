@@ -309,7 +309,8 @@ fn weekly_slack_is_escaped_and_fits() {
 }
 
 #[test]
-fn untracked_data_leaves_out_its_rows_and_placeholders() {
+fn untracked_data_says_not_tracked_yet_never_zero() {
+    // delivery.md: weekly fields not tracked yet show "not tracked yet", never a zero.
     let w = build_weekly(
         &conn(),
         &[],
@@ -324,16 +325,10 @@ fn untracked_data_leaves_out_its_rows_and_placeholders() {
         ("html", render_html(&w)),
     ] {
         let low = out.to_lowercase();
-        for gone in [
-            "spend:",
-            "not tracked",
-            "untagged",
-            "unknown",
-            "not recorded",
-            "would have done",
-            "nothing",
-            "$0.00",
-        ] {
+        assert!(low.contains("not tracked yet"), "{name}: {out}");
+        assert!(low.contains("spend"), "{name}: {out}");
+        assert!(low.contains("untagged spend"), "{name}: {out}");
+        for gone in ["unknown", "not recorded", "$0.00", "would have done"] {
             assert!(!low.contains(gone), "{name} has {gone:?}: {out}");
         }
         assert!(low.contains("0 open issues"), "{name}: {out}");

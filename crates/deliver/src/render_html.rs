@@ -22,15 +22,21 @@ impl WeeklyHtml<'_> {
     fn inventory(&self) -> String {
         severity_counts(&self.w.inventory)
     }
-    fn spend(&self) -> Option<String> {
-        self.w.spend.as_ref().map(|s| {
-            format!(
+    /// The header's period: "week ending 18 October 2026".
+    fn week_ending(&self) -> String {
+        self.w.week_ending.format("%-d %B %Y").to_string()
+    }
+    /// The spend row; "not tracked yet" until the scan persists spend, never $0.00.
+    fn spend(&self) -> String {
+        match &self.w.spend {
+            Some(s) => format!(
                 "{} this week vs {} last week ({})",
                 usd(&s.this_week_usd),
                 usd(&s.last_week_usd),
                 signed_usd(&s.delta_usd)
-            )
-        })
+            ),
+            None => "not tracked yet".into(),
+        }
     }
     fn spend_color(&self) -> &'static str {
         match &self.w.spend {
@@ -60,12 +66,27 @@ impl WeeklyHtml<'_> {
             _ => TEXT,
         }
     }
-    fn iam(&self) -> String {
-        let i = &self.w.iam;
-        format!(
-            "{} open ({} new, {} resolved this week)",
-            i.open, i.opened, i.resolved
-        )
+    /// (name, "N open (M new, K resolved this week)", colour) per security check with a row.
+    fn check_rows(&self) -> Vec<(&str, String, &'static str)> {
+        self.w
+            .checks
+            .iter()
+            .map(|c| {
+                let color = match c.worst {
+                    Some(Severity::Critical | Severity::High) => BAD,
+                    Some(Severity::Medium) => WARN,
+                    _ => TEXT,
+                };
+                (
+                    c.name.as_str(),
+                    format!(
+                        "{} open ({} new, {} resolved this week)",
+                        c.open, c.opened, c.resolved
+                    ),
+                    color,
+                )
+            })
+            .collect()
     }
     fn backups(&self) -> String {
         backups_words(&self.w.backups)
@@ -77,8 +98,12 @@ impl WeeklyHtml<'_> {
             TEXT
         }
     }
-    fn untagged(&self) -> Option<String> {
-        self.w.untagged_spend_pct.map(|p| format!("{p:.1}%"))
+    /// The untagged spend row; "not tracked yet" until it is measured.
+    fn untagged(&self) -> String {
+        match self.w.untagged_spend_pct {
+            Some(p) => format!("{p:.1}%"),
+            None => "not tracked yet".into(),
+        }
     }
     /// (severity label, colour, title) per item.
     fn item_rows(&self, items: &[Item]) -> Vec<(&'static str, &'static str, String)> {

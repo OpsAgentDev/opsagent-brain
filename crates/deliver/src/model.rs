@@ -160,12 +160,17 @@ pub struct PostureDelta {
     pub delta: Option<f64>,
 }
 
-/// Check 02 findings: open now, opened and resolved this week.
+/// One security check's findings: open now, and opened or resolved in the window. Every check
+/// that has an open finding gets a row, so the report and the items awaiting a decision add up.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct IamDelta {
+pub struct CheckDelta {
+    /// The check's customer-facing name, as the checks page words it.
+    pub name: String,
     pub open: usize,
     pub opened: usize,
     pub resolved: usize,
+    /// The worst severity among its open findings; `None` when none is open.
+    pub worst: Option<Severity>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,12 +183,15 @@ pub struct BackupStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Weekly {
     pub connection_name: String,
+    /// The Sunday the report's seven days end on, as the header states it.
+    pub week_ending: NaiveDate,
     pub first_week: bool,
-    /// `None`: spend is not collected yet (the row is left out, never $0.00).
+    /// `None`: spend is not collected yet (rendered "not tracked yet", never $0.00).
     pub spend: Option<SpendSection>,
     pub recommended_cost_action: Option<CostAction>,
     pub posture: PostureDelta,
-    pub iam: IamDelta,
+    /// One row per security check with an open finding or movement this week, check id order.
+    pub checks: Vec<CheckDelta>,
     pub backups: BackupStatus,
     /// Open check 05 findings, most severe first.
     pub certificates: Vec<Item>,

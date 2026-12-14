@@ -30,7 +30,7 @@ use super::{
 use crate::{
     actions::{ai::CreditTally, day_counts, uow::UnitOfWork},
     error::AppResult,
-    mailers::{branded, counting::reportable_days, Mail, Mailer},
+    mailers::{branded_blocks, counting::reportable_days, Mail, Mailer},
 };
 
 /// How often the notice carries its summary (sign-ups, skipped scans, the week's numbers).
@@ -212,7 +212,7 @@ impl OperatorNotice {
         let mail = Mail {
             to: self.contact_to.clone(),
             subject: subject.clone(),
-            html: Some(branded(&subject, &text, None)),
+            html: Some(branded_blocks(&subject, &text)),
             text,
             idempotency_key: Some(format!("operator_notice:{}", run.id)),
             ..Default::default()
