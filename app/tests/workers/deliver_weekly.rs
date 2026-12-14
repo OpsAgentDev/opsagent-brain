@@ -194,6 +194,10 @@ async fn non_member_mail_has_the_unsubscribe_link_and_members_do_not() {
         let url = unsubscribe_url(&s.web_base_url, s.unsubscribe_key(), outside);
         assert!(sent[1].text.contains(&url), "{}", sent[1].text);
         assert!(sent[1].html.as_deref().unwrap().contains(&url));
+        // The header rides along for the client's own unsubscribe button, and only for the
+        // recipient who has one.
+        assert_eq!(sent[1].list_unsubscribe.as_deref(), Some(url.as_str()));
+        assert_eq!(sent[0].list_unsubscribe, None);
         assert!(!sent[0].text.contains("nsubscribe"), "{}", sent[0].text);
         assert!(!sent[0].html.as_deref().unwrap().contains("nsubscribe"));
         for out in [&sent[0].text, sent[0].html.as_ref().unwrap()] {
