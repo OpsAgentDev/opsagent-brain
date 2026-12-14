@@ -423,3 +423,50 @@ async fn weekly_posture_delta_compares_with_last_week() {
     })
     .await;
 }
+
+/// The weekly names the last successful restore test the newest full scan recorded.
+#[tokio::test]
+#[serial]
+async fn weekly_names_the_restore_test_the_scan_recorded() {
+    serve(|req, ctx| async move {
+        use chrono::{Duration, Utc};
+        let w = world(&req, &ctx, "restore@example.com").await;
+        let mail = prepare(&ctx);
+        recipient(&ctx, &w, "restore@example.com", None).await;
+        scan(&ctx, &w, Utc::now() - Duration::days(30)).await;
+        sql(
+            &ctx,
+            "INSERT INTO runs (id, organisation_id, connection_id, job_type, scheduled_at, status, \
+             finished_at, checkpoint) \
+             VALUES ($1, $2, $3, 'full_scan', $4, 'done', $4, \
+             '{\"stats\": {\"restore_test_on\": \"2026-12-02\"}}')",
+            vec![
+                Uuid::new_v4().into(),
+                w.org.into(),
+                w.conn.into(),
+                (Utc::now() - Duration::days(1)).into(),
+            ],
+        )
+        .await;
+
+        weekly(&ctx, &w, Some(w.conn)).await;
+        let sent = mail.sent();
+        assert!(
+            sent[0]
+                .text
+                .contains("last successful restore test 2026-12-02"),
+            "{}",
+            sent[0].text
+        );
+        assert!(
+            sent[0]
+                .html
+                .as_deref()
+                .unwrap()
+                .contains("last successful restore test 2026-12-02"),
+            "{}",
+            sent[0].html.as_deref().unwrap()
+        );
+    })
+    .await;
+}

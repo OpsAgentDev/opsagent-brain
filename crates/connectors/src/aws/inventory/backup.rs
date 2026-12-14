@@ -13,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Jobs older than this do not count; covers weekly and monthly schedules.
 const JOB_WINDOW_DAYS: i64 = 35;
+/// Restore tests may run monthly or less; a test older than this is not "the last one".
+const RESTORE_TEST_WINDOW_DAYS: i64 = 90;
 
 /// Latest finished job per `(plan id, resource arn)`: `(created secs, "COMPLETED" | "FAILED")`.
 type Jobs = BTreeMap<(String, String), (i64, &'static str)>;
@@ -253,5 +255,87 @@ pub fn mark_backup_coverage(resources: &mut [Resource], backup: &[Resource]) {
         a["in_backup_plan"] = json!(hit);
         a["backup_last_job_status"] = last.map_or(json!(null), |j| j["status"].clone());
         a["backup_last_job_at"] = last.map_or(json!(null), |j| j["at"].clone());
+    }
+}
+
+/// The newest completion date among the restore jobs a restore-testing plan started: the
+/// weekly's "last successful restore test". A job started by hand or by a plain restore has no
+/// creator plan and is skipped, so an ordinary restore never reads as a tested backup.
+fn tested(jobs: &[aws_sdk_backup::types::RestoreJobsListMember]) -> Option<i64> {
+    jobs.iter()
+        .filter(|j| {
+            j.created_by()
+                .and_then(|c| c.restore_testing_plan_arn())
+                .is_some()
+        })
+        .filter_map(|j| j.completion_date().map(|d| d.secs()))
+        .max()
+}
+
+/// `backup:ListRestoreJobs` for completed jobs in the last 90 days, filtered to the ones a
+/// testing plan started. `Ok(None)` when the role may not read them (a template 4 role: the
+/// action is in its session policy but not its role), so the mail says "no restore test on
+/// record" rather than marking the scan partial.
+pub async fn restore_test_on(
+    b: &aws_sdk_backup::Client,
+    now: DateTime<Utc>,
+) -> Result<Option<DateTime<Utc>>> {
+    let since = aws_sdk_backup::primitives::DateTime::from_secs(
+        (now - Duration::days(RESTORE_TEST_WINDOW_DAYS)).timestamp(),
+    );
+    let mut pages = b
+        .list_restore_jobs()
+        .by_status(aws_sdk_backup::types::RestoreJobStatus::Completed)
+        .by_created_after(since)
+        .into_paginator()
+        .send();
+    let mut newest: Option<i64> = None;
+    while let Some(page) = pages.next().await {
+        let page = match page {
+            Ok(p) => p,
+            Err(e) => {
+                let err = provider_err(e);
+                if crate::aws::client::is_access_denied(&err) {
+                    return Ok(None);
+                }
+                return Err(err);
+            }
+        };
+        if let Some(at) = tested(page.restore_jobs()) {
+            newest = Some(newest.map_or(at, |n| n.max(at)));
+        }
+    }
+    Ok(newest.and_then(|s| DateTime::from_timestamp(s, 0)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aws_sdk_backup::types::{RestoreJobCreator, RestoreJobStatus, RestoreJobsListMember};
+
+    fn job(plan: Option<&str>, at: i64) -> RestoreJobsListMember {
+        let mut b = RestoreJobsListMember::builder()
+            .status(RestoreJobStatus::Completed)
+            .completion_date(aws_sdk_backup::primitives::DateTime::from_secs(at));
+        if let Some(p) = plan {
+            b = b.created_by(
+                RestoreJobCreator::builder()
+                    .restore_testing_plan_arn(p)
+                    .build(),
+            );
+        }
+        b.build()
+    }
+
+    #[test]
+    fn only_a_restore_testing_job_counts_and_the_newest_wins() {
+        let jobs = [
+            job(Some("arn:plan"), 100),
+            job(None, 900), // a restore a person started by hand: not a test
+            job(Some("arn:plan"), 300),
+        ];
+        assert_eq!(tested(&jobs), Some(300));
+        assert_eq!(tested(&[job(None, 900)]), None);
+        assert_eq!(tested(&[]), None);
     }
 }

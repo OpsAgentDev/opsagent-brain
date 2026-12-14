@@ -33,6 +33,7 @@ pub fn conn() -> ConnectionSnapshot {
         first_scan_at: Some(now() - Duration::days(30)),
         last_scan_at: Some(now() - Duration::hours(6)),
         partial: false,
+        last_restore_test_on: None,
         timezone: "UTC".into(),
     }
 }

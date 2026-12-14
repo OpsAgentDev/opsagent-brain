@@ -70,6 +70,9 @@ pub struct ConnectionSnapshot {
     pub last_scan_at: Option<DateTime<Utc>>,
     /// The last scan ended partial.
     pub partial: bool,
+    /// The newest successful restore test AWS Backup reports for this account, when the role
+    /// may read it (template 5 on). `None`: none on record, or not readable.
+    pub last_restore_test_on: Option<NaiveDate>,
     /// The organisation's IANA zone.
     pub timezone: String,
 }

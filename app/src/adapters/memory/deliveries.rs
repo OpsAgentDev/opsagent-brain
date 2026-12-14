@@ -232,6 +232,7 @@ impl DeliveriesRepo for MemStore {
             partial: scans
                 .last()
                 .is_some_and(|(_, st, _)| *st == RunStatus::Partial),
+            last_restore_test_on: None,
             timezone: s
                 .orgs
                 .iter()

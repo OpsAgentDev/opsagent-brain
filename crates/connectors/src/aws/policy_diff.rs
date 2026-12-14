@@ -17,13 +17,17 @@ pub const TEMPLATE_V3_YAML: &str =
     include_str!("../../../../templates/aws/opsagent-read-role-v3.yaml");
 pub const TEMPLATE_V4_YAML: &str =
     include_str!("../../../../templates/aws/opsagent-read-role-v4.yaml");
+/// Version 5 adds `backup:ListRestoreJobs` (the weekly's last successful restore test). It is
+/// not `TEMPLATE_VERSION` until the file and its checksum are in the templates bucket.
+pub const TEMPLATE_V5_YAML: &str =
+    include_str!("../../../../templates/aws/opsagent-read-role-v5.yaml");
 
 /// The version new connections and Reconnect launch. Older ones stay valid for the
 /// connections made with them.
 pub const TEMPLATE_VERSION: &str = "4";
 
 /// Every version, oldest first; the last is the newest embedded, `TEMPLATE_VERSION` or ahead of it.
-const VERSIONS: [&str; 4] = ["1", "2", "3", "4"];
+const VERSIONS: [&str; 5] = ["1", "2", "3", "4", "5"];
 
 /// First version whose role holds `rds:DescribeDBClusterSnapshotAttributes` (who an Aurora
 /// cluster snapshot is shared with). A connection made with an older one is asked by
@@ -41,12 +45,20 @@ pub fn reads_iam_roles(template_version: &str) -> bool {
     template_version.parse::<u32>().is_ok_and(|v| v >= 4)
 }
 
+/// First version whose role is known to hold `backup:ListRestoreJobs` (the weekly's last
+/// successful restore test). Older roles are never asked: the action is in their session policy
+/// but not in their role, and a denied call would mark the scan partial.
+pub fn reads_restore_jobs(template_version: &str) -> bool {
+    template_version.parse::<u32>().is_ok_and(|v| v >= 5)
+}
+
 fn template_yaml(version: &str) -> Result<&'static str> {
     match version {
         "1" => Ok(TEMPLATE_V1_YAML),
         "2" => Ok(TEMPLATE_V2_YAML),
         "3" => Ok(TEMPLATE_V3_YAML),
         "4" => Ok(TEMPLATE_V4_YAML),
+        "5" => Ok(TEMPLATE_V5_YAML),
         other => Err(tpl_err(format!("unknown template version {other:?}"))),
     }
 }

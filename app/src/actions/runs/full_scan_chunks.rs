@@ -175,6 +175,14 @@ impl Scan<'_> {
             Err(_) => BTreeSet::from([(svc.to_owned(), region.to_owned())]),
         };
         self.unavailable(&mut stats, down).await?;
+        // The newest restore-testing job this region saw. Restore testing is per region, and a
+        // chunk reads one: a multi-region account shows the last region read (a follow-up can
+        // store one row per region if that matters). Absent means "no test on record".
+        if let Ok(inv) = &inv {
+            if let Some(at) = inv.restore_test_on {
+                stats["restore_test_on"] = json!(at.date_naive().to_string());
+            }
+        }
         Ok(ChunkOutcome {
             stats,
             ..Default::default()

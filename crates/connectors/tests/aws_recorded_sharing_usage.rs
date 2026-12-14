@@ -214,7 +214,7 @@ mod snapshots {
             services: services.iter().map(|s| s.to_string()).collect(),
         };
         let both = scope(&["ebs_snapshot", "rds_cluster_snapshot"]);
-        let r = inventory(&session, "aws", "123456789012", &both, true, false)
+        let r = inventory(&session, "aws", "123456789012", &both, true, false, false)
             .await
             .expect("a denied optional read is partial, not a failed connection");
         let mut got: Vec<_> = r
@@ -227,7 +227,7 @@ mod snapshots {
         // The disk snapshots were read and are not public.
         assert_eq!(r.resources.len(), 1);
         // The same role, connection recorded before version 3: no such read, nothing partial.
-        let r = inventory(&session, "aws", "123456789012", &both, false, false)
+        let r = inventory(&session, "aws", "123456789012", &both, false, false, false)
             .await
             .unwrap();
         assert!(r.partial_errors.is_empty(), "{:?}", r.partial_errors);

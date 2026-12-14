@@ -1,6 +1,6 @@
 use opsagent_connectors::aws::policy_diff::{
     render_template, substitute, RenderedRole, TemplateParams, TEMPLATE_V1_YAML, TEMPLATE_V2_YAML,
-    TEMPLATE_V3_YAML, TEMPLATE_V4_YAML, TEMPLATE_VERSION,
+    TEMPLATE_V3_YAML, TEMPLATE_V4_YAML, TEMPLATE_V5_YAML, TEMPLATE_VERSION,
 };
 use opsagent_connectors::ConnectorError;
 use serde_json::{json, Value};
@@ -11,11 +11,12 @@ const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/aws");
 
 /// Every version stays in the repo and in the bucket; the last is the newest, which is the
 /// current one once it is in the bucket (`TEMPLATE_VERSION`).
-const VERSIONS: [(&str, &str); 4] = [
+const VERSIONS: [(&str, &str); 5] = [
     ("1", TEMPLATE_V1_YAML),
     ("2", TEMPLATE_V2_YAML),
     ("3", TEMPLATE_V3_YAML),
     ("4", TEMPLATE_V4_YAML),
+    ("5", TEMPLATE_V5_YAML),
 ];
 
 fn file(version: &str, ext: &str) -> String {
@@ -63,7 +64,7 @@ fn embedded_templates_are_the_files_and_the_current_is_one_of_them() {
     }
     assert!(VERSIONS.iter().any(|(v, _)| *v == TEMPLATE_VERSION));
     assert!(matches!(
-        render_template("5", &params(None)),
+        render_template("6", &params(None)),
         Err(ConnectorError::Template(_))
     ));
 }
@@ -90,10 +91,12 @@ fn versions_share_parameters_outputs_trust_and_denies() {
         assert_eq!(part(TEMPLATE_V1_YAML, key), part(TEMPLATE_V2_YAML, key));
         assert_eq!(part(TEMPLATE_V2_YAML, key), part(TEMPLATE_V3_YAML, key));
         assert_eq!(part(TEMPLATE_V3_YAML, key), part(TEMPLATE_V4_YAML, key));
+        assert_eq!(part(TEMPLATE_V4_YAML, key), part(TEMPLATE_V5_YAML, key));
     }
     assert_eq!(rendered("1"), rendered("2"));
     assert_eq!(rendered("2"), rendered("3"));
     assert_eq!(rendered("3"), rendered("4"));
+    assert_eq!(rendered("4"), rendered("5"));
 }
 
 #[test]
@@ -383,6 +386,9 @@ fn version_3_adds_only_the_cluster_snapshot_sharing_read_to_version_2() {
 /// The one read version 4 adds, and nothing else: every role's trust policy (check 14).
 const ROLE_TRUST: [&str; 1] = ["iam:ListRoles"];
 
+/// The one read version 5 adds: restore-testing job history, for the weekly's last restore test.
+const RESTORE_JOBS: [&str; 1] = ["backup:ListRestoreJobs"];
+
 #[test]
 fn version_4_adds_only_the_role_trust_read_to_version_3() {
     let allow = |v: &str| {
@@ -397,14 +403,34 @@ fn version_4_adds_only_the_role_trust_read_to_version_3() {
     assert_eq!(added, ROLE_TRUST);
 }
 
-/// A connection made with version 2 or 3 keeps working: its role holds every call the connector
-/// makes for it, which is every call but the ones it never makes without a simulation allowing
-/// them (`reads_cluster_snapshot_sharing`, `reads_iam_roles`).
+/// The one read version 5 adds, and nothing else: restore-testing job history.
+#[test]
+fn version_5_adds_only_the_restore_read_to_version_4() {
+    let allow = |v: &str| {
+        actions(
+            &stmts(&render_template(v, &params(None)).unwrap().policies),
+            "Allow",
+        )
+    };
+    let (four, five) = (allow("4"), allow("5"));
+    assert!(four.is_subset(&five));
+    let added: Vec<_> = five.difference(&four).map(String::as_str).collect();
+    assert_eq!(added, RESTORE_JOBS);
+}
+
+/// A connection made with an older version keeps working: its role holds every call the
+/// connector makes for it, which is every call but the ones it never makes without a simulation
+/// allowing them (`reads_cluster_snapshot_sharing`, `reads_iam_roles`) or a template version
+/// that carries it (`reads_restore_jobs`).
 #[test]
 fn older_versions_allow_every_connector_call_but_the_simulated_reads() {
     for (v, missing) in [
-        ("2", vec![SNAPSHOT_SHARING[0], ROLE_TRUST[0]]),
-        ("3", vec![ROLE_TRUST[0]]),
+        (
+            "2",
+            vec![SNAPSHOT_SHARING[0], ROLE_TRUST[0], RESTORE_JOBS[0]],
+        ),
+        ("3", vec![ROLE_TRUST[0], RESTORE_JOBS[0]]),
+        ("4", vec![RESTORE_JOBS[0]]),
     ] {
         let s = stmts(&render_template(v, &params(None)).unwrap().policies);
         let allow = actions(&s, "Allow");
@@ -412,18 +438,26 @@ fn older_versions_allow_every_connector_call_but_the_simulated_reads() {
             assert_eq!(allow.contains(a), !missing.contains(&a), "v{v} {a}");
         }
     }
-    use opsagent_connectors::aws::policy_diff::{reads_cluster_snapshot_sharing, reads_iam_roles};
-    for v in ["1", "2", "3", "4", "10"] {
+    use opsagent_connectors::aws::policy_diff::{
+        reads_cluster_snapshot_sharing, reads_iam_roles, reads_restore_jobs,
+    };
+    for v in ["1", "2", "3", "4", "5", "10"] {
         assert_eq!(
             reads_cluster_snapshot_sharing(v),
-            v == "3" || v == "4" || v == "10",
+            v == "3" || v == "4" || v == "5" || v == "10",
             "{v}"
         );
         // Version 1 held iam:ListRoles, but its stack may since have been updated to 2 or 3
         // while the recorded version stayed "1": only 4 and later are read without asking.
-        assert_eq!(reads_iam_roles(v), v == "4" || v == "10", "{v}");
+        assert_eq!(reads_iam_roles(v), v == "4" || v == "5" || v == "10", "{v}");
+        // Restore-testing history: version 5 on.
+        assert_eq!(reads_restore_jobs(v), v == "5" || v == "10", "{v}");
     }
     assert!(!reads_iam_roles(""), "a missing recorded version is asked");
+    assert!(
+        !reads_restore_jobs(""),
+        "a missing recorded version is asked"
+    );
 }
 
 /// What the second promise review found in version 1 (MVP live list 11.1, 11.2).

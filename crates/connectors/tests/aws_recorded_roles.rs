@@ -215,6 +215,7 @@ async fn a_denied_roles_read_is_partial_for_that_service_only() {
         &scope(),
         false,
         true,
+        false,
     )
     .await
     .expect("a denied optional read is partial, not a failed connection");
@@ -238,6 +239,7 @@ async fn roles_off_makes_no_call_and_no_partial_error() {
         &scope(),
         false,
         false,
+        false,
     )
     .await
     .unwrap();
@@ -257,6 +259,7 @@ async fn roles_off_makes_no_call_and_no_partial_error() {
         &ebs_only,
         false,
         false,
+        false,
     )
     .await
     .unwrap();
@@ -268,6 +271,7 @@ async fn roles_off_makes_no_call_and_no_partial_error() {
         &scope(),
         false,
         true,
+        false,
     )
     .await
     .unwrap();
