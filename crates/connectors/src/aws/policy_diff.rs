@@ -17,14 +17,13 @@ pub const TEMPLATE_V3_YAML: &str =
     include_str!("../../../../templates/aws/opsagent-read-role-v3.yaml");
 pub const TEMPLATE_V4_YAML: &str =
     include_str!("../../../../templates/aws/opsagent-read-role-v4.yaml");
-/// Version 5 adds `backup:ListRestoreJobs` (the weekly's last successful restore test). It is
-/// not `TEMPLATE_VERSION` until the file and its checksum are in the templates bucket.
+/// Version 5 adds `backup:ListRestoreJobs`, the weekly's last successful restore test.
 pub const TEMPLATE_V5_YAML: &str =
     include_str!("../../../../templates/aws/opsagent-read-role-v5.yaml");
 
 /// The version new connections and Reconnect launch. Older ones stay valid for the
 /// connections made with them.
-pub const TEMPLATE_VERSION: &str = "4";
+pub const TEMPLATE_VERSION: &str = "5";
 
 /// Every version, oldest first; the last is the newest embedded, `TEMPLATE_VERSION` or ahead of it.
 const VERSIONS: [&str; 5] = ["1", "2", "3", "4", "5"];
