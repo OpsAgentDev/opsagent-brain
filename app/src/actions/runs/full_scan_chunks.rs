@@ -62,6 +62,12 @@ pub(super) struct Scan<'a> {
     pub(super) cr: &'a Credentials,
 }
 
+/// Whether this region's restore-test date beats the one the run already recorded. ISO dates
+/// compare by string, and no earlier date means the first region to report sets it.
+fn newer_restore_test(seen: Option<&str>, day: &str) -> bool {
+    seen.is_none_or(|s| day > s)
+}
+
 /// Reads checkpoint JSON this process wrote: missing or `Null` is empty, anything else must parse.
 fn parse<T: serde::de::DeserializeOwned + Default>(v: &Value) -> Result<T> {
     if v.is_null() {
@@ -175,12 +181,18 @@ impl Scan<'_> {
             Err(_) => BTreeSet::from([(svc.to_owned(), region.to_owned())]),
         };
         self.unavailable(&mut stats, down).await?;
-        // The newest restore-testing job this region saw. Restore testing is per region, and a
-        // chunk reads one: a multi-region account shows the last region read (a follow-up can
-        // store one row per region if that matters). Absent means "no test on record".
+        // The newest restore-testing job this region saw. Restore testing is per region and a
+        // chunk reads one, so the run keeps the newest across regions: chunks run one after
+        // another, and a date older than the one already recorded is left alone. Absent means
+        // "no test on record".
         if let Ok(inv) = &inv {
             if let Some(at) = inv.restore_test_on {
-                stats["restore_test_on"] = json!(at.date_naive().to_string());
+                let day = at.date_naive().to_string();
+                let run = self.fs.uow.ledger().load_run(self.run_id).await?;
+                let seen = run.checkpoint.stats["restore_test_on"].as_str();
+                if newer_restore_test(seen, &day) {
+                    stats["restore_test_on"] = json!(day);
+                }
             }
         }
         Ok(ChunkOutcome {
@@ -510,5 +522,14 @@ mod tests {
         assert_eq!(parse::<BTreeSet<String>>(&json!(["a"])).unwrap().len(), 1);
         let e = parse::<BTreeSet<String>>(&json!("oops")).unwrap_err();
         assert!(format!("{e:?}").contains("checkpoint_corrupt"));
+    }
+
+    #[test]
+    fn the_restore_test_date_keeps_the_newest_region() {
+        assert!(newer_restore_test(None, "2026-12-02"));
+        assert!(newer_restore_test(Some("2026-12-02"), "2026-12-09"));
+        // A region with an older test must not overwrite a newer one another region reported.
+        assert!(!newer_restore_test(Some("2026-12-09"), "2026-12-02"));
+        assert!(!newer_restore_test(Some("2026-12-09"), "2026-12-09"));
     }
 }
