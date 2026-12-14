@@ -1,7 +1,7 @@
 //! Weekly email HTML. Askama autoescapes every interpolation in `.html` templates.
 use askama::Template;
 
-use crate::model::{severity_label, Item, Weekly};
+use crate::model::{period_label, severity_label, Item, Weekly};
 use crate::render_text::{backups_words, severity_counts, signed, signed_usd, usd};
 use opsagent_core::finding::Severity;
 
@@ -22,9 +22,9 @@ impl WeeklyHtml<'_> {
     fn inventory(&self) -> String {
         severity_counts(&self.w.inventory)
     }
-    /// The header's period: "week ending 18 October 2026".
-    fn week_ending(&self) -> String {
-        self.w.week_ending.format("%-d %B %Y").to_string()
+    /// The header's period: "15–21 October 2026".
+    fn period(&self) -> String {
+        period_label(self.w.week_from, self.w.week_to)
     }
     /// The spend row; "not tracked yet" until the scan persists spend, never $0.00.
     fn spend(&self) -> String {

@@ -1,5 +1,5 @@
 //! Snapshots built by the workers, and the documents built from them.
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use opsagent_core::connection::ConnectionStatus;
 use opsagent_core::finding::{FindingKey, Severity};
 use serde::{Deserialize, Serialize};
@@ -183,8 +183,9 @@ pub struct BackupStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Weekly {
     pub connection_name: String,
-    /// The Sunday the report's seven days end on, as the header states it.
-    pub week_ending: NaiveDate,
+    /// The first and last day the report covers, as the header states them.
+    pub week_from: NaiveDate,
+    pub week_to: NaiveDate,
     pub first_week: bool,
     /// `None`: spend is not collected yet (rendered "not tracked yet", never $0.00).
     pub spend: Option<SpendSection>,
@@ -271,6 +272,18 @@ impl Item {
     }
 }
 
+/// The days a weekly covers: "15–21 October 2026", "29 November – 5 December 2026",
+/// "29 December 2026 – 4 January 2027".
+pub fn period_label(from: NaiveDate, to: NaiveDate) -> String {
+    if from.year() == to.year() && from.month() == to.month() {
+        format!("{}–{}", from.format("%-d"), to.format("%-d %B %Y"))
+    } else if from.year() == to.year() {
+        format!("{} – {}", from.format("%-d %B"), to.format("%-d %B %Y"))
+    } else {
+        format!("{} – {}", from.format("%-d %B %Y"), to.format("%-d %B %Y"))
+    }
+}
+
 pub fn severity_label(s: Severity) -> &'static str {
     match s {
         Severity::Critical => "critical",
@@ -293,4 +306,29 @@ pub fn connection_link(link_base: &str, id: Uuid) -> String {
 /// A finding's page.
 pub fn finding_link(link_base: &str, id: Uuid) -> String {
     format!("{}/findings/{id}", link_base.trim_end_matches('/'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(y: i32, m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    }
+
+    #[test]
+    fn period_label_names_the_days_once_across_months_and_years() {
+        assert_eq!(
+            period_label(d(2026, 10, 19), d(2026, 10, 25)),
+            "19–25 October 2026"
+        );
+        assert_eq!(
+            period_label(d(2026, 11, 29), d(2026, 12, 5)),
+            "29 November – 5 December 2026"
+        );
+        assert_eq!(
+            period_label(d(2026, 12, 29), d(2027, 1, 4)),
+            "29 December 2026 – 4 January 2027"
+        );
+    }
 }

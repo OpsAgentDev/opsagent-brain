@@ -1,7 +1,7 @@
 //! Weekly report (delivery.md Weekly report sections).
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use opsagent_core::finding::Severity;
 
 use crate::model::{
@@ -24,9 +24,13 @@ const SECURITY_CHECKS: [(&str, &str); 7] = [
     ("14", "IAM role trust policies"),
 ];
 
-/// The Sunday the seven days ending at `now` end on: the header's "week ending" date.
-pub fn week_ending(now: DateTime<Utc>) -> NaiveDate {
-    now.date_naive() - Duration::days(i64::from(now.weekday().num_days_from_sunday()))
+/// The seven days the report covers, as the header names them: the seven days ending at `now`,
+/// so a send that slips past midnight names the days it actually read, not a Sunday.
+pub fn week_period(now: DateTime<Utc>) -> (NaiveDate, NaiveDate) {
+    (
+        now.date_naive() - Duration::days(7),
+        now.date_naive() - Duration::days(1),
+    )
 }
 
 /// Days of stored spend the weekly needs: its two weeks and the 30 days before them, which are
@@ -146,7 +150,8 @@ pub fn build_weekly(
     awaiting.truncate(AWAITING_MAX);
     Weekly {
         connection_name: conn.display_name.clone(),
-        week_ending: week_ending(now),
+        week_from: week_period(now).0,
+        week_to: week_period(now).1,
         first_week: conn
             .first_scan_at
             .is_none_or(|t| now - t < Duration::days(7)),

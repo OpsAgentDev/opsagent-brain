@@ -3,8 +3,8 @@
 use opsagent_core::connection::ConnectionStatus;
 
 use crate::model::{
-    severity_label, BackupStatus, Briefing, DailyCounts, Health, Item, SeverityCounts,
-    SpendSection, Weekly,
+    period_label, severity_label, BackupStatus, Briefing, DailyCounts, Health, Item,
+    SeverityCounts, SpendSection, Weekly,
 };
 
 /// Slack's limit is ~4,000; keep headroom. Measured in bytes, which is stricter than chars.
@@ -235,7 +235,10 @@ pub(crate) fn signed(x: &f64) -> String {
 impl RenderText for Weekly {
     fn render_text(&self) -> String {
         let plain = |s: &str| s.to_string();
-        let mut out = weekly_lines(self, &plain, &plain).concat();
+        let mut out: String = weekly_lines(self, &plain, &plain)
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect();
         out += &weekly_tail(self, self.link.as_ref().map(|l| format!("Dashboard: {l}")));
         if let Some(url) = &self.unsubscribe_url {
             out += &format!("\nUnsubscribe: {url}\n");
@@ -244,8 +247,10 @@ impl RenderText for Weekly {
     }
 }
 
-/// The weekly as Slack mrkdwn: escaped, bold labels, and fitted under SLACK_MAX
-/// by dropping trailing lines (the dashboard and human-review line always stay).
+/// The weekly as Slack mrkdwn: escaped, bold labels, and fitted under SLACK_MAX. Slack drops
+/// what the reader can find on the dashboard before what needs them: certificate items first,
+/// then the per-check rows, then the optional detail, and the items awaiting a decision last.
+/// The dashboard and human-review lines always stay.
 pub fn render_slack(w: &Weekly) -> String {
     let bold = |s: &str| format!("*{s}*");
     let mut lines = weekly_lines(w, &slack_item, &bold);
@@ -254,13 +259,28 @@ pub fn render_slack(w: &Weekly) -> String {
         w.link.as_ref().map(|l| format!("<{l}|Open the dashboard>")),
     );
     let note = "(truncated; full report on the dashboard)\n";
-    if lines.concat().len() + tail.len() <= SLACK_MAX {
-        return lines.concat() + &tail;
+    let total = |lines: &[Line]| lines.iter().map(|l| l.text.len()).sum::<usize>();
+    if total(&lines) + tail.len() <= SLACK_MAX {
+        return lines.iter().map(|l| l.text.as_str()).collect::<String>() + &tail;
     }
-    while !lines.is_empty() && lines.concat().len() + note.len() + tail.len() > SLACK_MAX {
-        lines.pop();
+    let mut dropped = false;
+    while total(&lines) + note.len() + tail.len() > SLACK_MAX {
+        // The lowest rank goes first, and the last line of that rank before the earlier ones.
+        let next = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| l.drop.map(|rank| (rank, std::cmp::Reverse(i))))
+            .min();
+        match next {
+            Some((_, std::cmp::Reverse(i))) => {
+                lines.remove(i);
+                dropped = true;
+            }
+            None => break,
+        }
     }
-    hard_cap(lines.concat() + note + &tail)
+    let body: String = lines.iter().map(|l| l.text.as_str()).collect();
+    hard_cap(body + if dropped { note } else { "" } + &tail)
 }
 
 fn weekly_tail(w: &Weekly, dashboard: Option<String>) -> String {
@@ -273,25 +293,58 @@ fn weekly_tail(w: &Weekly, dashboard: Option<String>) -> String {
 
 type Fmt<'a> = &'a dyn Fn(&str) -> String;
 
+/// One weekly line, and how soon Slack may drop it: `None` never, `Some(rank)` in ascending
+/// order of rank, so the reader keeps what needs them longest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Line {
+    text: String,
+    drop: Option<u8>,
+}
+
+impl Line {
+    fn keep(text: String) -> Self {
+        Self { text, drop: None }
+    }
+
+    fn droppable(text: String, rank: u8) -> Self {
+        Self {
+            text,
+            drop: Some(rank),
+        }
+    }
+}
+
+/// Certificate items go first: they are on the dashboard and a renewal date is rarely the
+/// week's news.
+const DROP_CERTIFICATES: u8 = 1;
+/// Then detail: the untagged percentage, a spike day's baseline, the write candidates.
+const DROP_OPTIONAL: u8 = 2;
+/// Then one row per check; the open total and the awaiting list still say what is wrong.
+const DROP_CHECKS: u8 = 3;
+/// Last: the items awaiting a decision, which are the reason the mail was opened.
+const DROP_AWAITING: u8 = 4;
+
 /// One entry per line (each ends with `\n`); `esc` wraps user-derived text, `label` section names.
-fn weekly_lines(w: &Weekly, esc: Fmt, label: Fmt) -> Vec<String> {
-    let mut out = vec![format!(
-        "{} {} (week ending {})\n\n",
+fn weekly_lines(w: &Weekly, esc: Fmt, label: Fmt) -> Vec<Line> {
+    let mut out = vec![Line::keep(format!(
+        "{} {} ({})\n\n",
         label("OpsAgent weekly report:"),
         esc(&w.connection_name),
-        w.week_ending.format("%-d %B %Y")
-    )];
+        period_label(w.week_from, w.week_to)
+    ))];
     if w.first_week {
-        out.push("This is the first week; baselines forming.\n".into());
-        out.push(format!(
+        out.push(Line::keep(
+            "This is the first week; baselines forming.\n".into(),
+        ));
+        out.push(Line::keep(format!(
             "{} {}\n",
             label("Inventory:"),
             severity_counts(&w.inventory)
-        ));
+        )));
         return out;
     }
     spend_lines(&mut out, w.spend.as_ref(), label);
-    out.push(match &w.recommended_cost_action {
+    out.push(Line::keep(match &w.recommended_cost_action {
         Some(a) => format!(
             "{} {} (saves {}/month)\n",
             label("Recommended cost action:"),
@@ -299,61 +352,80 @@ fn weekly_lines(w: &Weekly, esc: Fmt, label: Fmt) -> Vec<String> {
             usd(&a.savings_monthly_usd)
         ),
         None => format!("{} none this week\n", label("Recommended cost action:")),
-    });
+    }));
     let posture = match (w.posture.score, w.posture.delta) {
         (Some(score), Some(d)) => Some(format!("{score} ({})", signed(&d))),
         (score, _) => score.map(|s| s.to_string()),
     };
     if let Some(p) = posture {
-        out.push(format!("{} {p}\n", label("Posture score:")));
+        out.push(Line::keep(format!("{} {p}\n", label("Posture score:"))));
     }
-    out.push(format!(
+    out.push(Line::keep(format!(
         "{} {}\n",
         label("Open now:"),
         severity_counts(&w.inventory)
-    ));
+    )));
     for c in &w.checks {
-        out.push(format!(
-            "{} {} open ({} new, {} resolved this week)\n",
-            label(&format!("{}:", c.name)),
-            c.open,
-            c.opened,
-            c.resolved
+        out.push(Line::droppable(
+            format!(
+                "{} {} open ({} new, {} resolved this week)\n",
+                label(&format!("{}:", c.name)),
+                c.open,
+                c.opened,
+                c.resolved
+            ),
+            DROP_CHECKS,
         ));
     }
-    out.push(format!(
+    out.push(Line::keep(format!(
         "{} {}\n",
         label("Backup coverage:"),
         backups_words(&w.backups)
+    )));
+    list(
+        &mut out,
+        label("Certificate expiry:"),
+        &w.certificates,
+        esc,
+        DROP_CERTIFICATES,
+    );
+    out.push(Line::droppable(
+        match w.untagged_spend_pct {
+            Some(p) => format!("{} {p:.1}%\n", label("Untagged spend:")),
+            // Not collected yet: say so, never a zero.
+            None => format!("{} not tracked yet\n", label("Untagged spend:")),
+        },
+        DROP_OPTIONAL,
     ));
-    list(&mut out, label("Certificate expiry:"), &w.certificates, esc);
-    out.push(match w.untagged_spend_pct {
-        Some(p) => format!("{} {p:.1}%\n", label("Untagged spend:")),
-        // Not collected yet: say so, never a zero.
-        None => format!("{} not tracked yet\n", label("Untagged spend:")),
-    });
     list(
         &mut out,
         label("Awaiting your decision:"),
         &w.awaiting_decision,
         esc,
+        DROP_AWAITING,
     );
     // The list is capped; the count is not, and a capped list that says nothing reads as all of
     // them.
     let open_critical_high = (w.inventory.critical + w.inventory.high) as usize;
     if open_critical_high > w.awaiting_decision.len() {
         let more = open_critical_high - w.awaiting_decision.len();
-        out.push(match &w.link {
-            Some(_) => format!("  and {more} more open on the dashboard\n"),
-            None => format!("  and {more} more open\n"),
-        });
+        out.push(Line::droppable(
+            match &w.link {
+                Some(_) => format!("  and {more} more open on the dashboard\n"),
+                None => format!("  and {more} more open\n"),
+            },
+            DROP_AWAITING,
+        ));
     }
     if !w.would_have_done.is_empty() {
-        out.push(format!("{}\n", label("What the agent would have done:")));
+        out.push(Line::droppable(
+            format!("{}\n", label("What the agent would have done:")),
+            DROP_OPTIONAL,
+        ));
         out.extend(
             w.would_have_done
                 .iter()
-                .map(|l| format!("  - {}\n", esc(l))),
+                .map(|l| Line::droppable(format!("  - {}\n", esc(l)), DROP_OPTIONAL)),
         );
     }
     out
@@ -369,38 +441,41 @@ pub(crate) fn backups_words(b: &BackupStatus) -> String {
     }
 }
 
-fn spend_lines(out: &mut Vec<String>, spend: Option<&SpendSection>, label: Fmt) {
+fn spend_lines(out: &mut Vec<Line>, spend: Option<&SpendSection>, label: Fmt) {
     let Some(s) = spend else {
         // Not collected yet: say so, never $0.00.
-        out.push(format!("{} not tracked yet\n", label("Spend:")));
+        out.push(Line::keep(format!("{} not tracked yet\n", label("Spend:"))));
         return;
     };
-    out.push(format!(
+    out.push(Line::keep(format!(
         "{} {} this week vs {} last week ({})\n",
         label("Spend:"),
         usd(&s.this_week_usd),
         usd(&s.last_week_usd),
         signed_usd(&s.delta_usd)
-    ));
+    )));
     for (day, amount, baseline) in &s.anomalies {
-        out.push(format!(
-            "  Anomaly {day}: {} vs baseline {}\n",
-            usd(amount),
-            usd(baseline)
+        out.push(Line::droppable(
+            format!(
+                "  Anomaly {day}: {} vs baseline {}\n",
+                usd(amount),
+                usd(baseline)
+            ),
+            DROP_OPTIONAL,
         ));
     }
 }
 
-fn list(out: &mut Vec<String>, name: String, items: &[Item], esc: Fmt) {
-    out.push(format!("{name}\n"));
+/// A named list; its items are droppable at `rank`, its name and the "none" line are not.
+fn list(out: &mut Vec<Line>, name: String, items: &[Item], esc: Fmt, rank: u8) {
+    out.push(Line::keep(format!("{name}\n")));
     if items.is_empty() {
-        out.push("  none\n".into());
+        out.push(Line::keep("  none\n".into()));
     }
     for i in items {
-        out.push(format!(
-            "  - [{}] {}\n",
-            severity_label(i.severity),
-            esc(&i.title)
+        out.push(Line::droppable(
+            format!("  - [{}] {}\n", severity_label(i.severity), esc(&i.title)),
+            rank,
         ));
     }
 }

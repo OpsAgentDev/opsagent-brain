@@ -14,7 +14,7 @@
 {% block title %}OpsAgent weekly report: {{ w.connection_name }}{% endblock %}
 {% block content %}
 <h1 style="margin:0 0 4px 0;font-size:22px;line-height:28px;font-weight:700;color:#0b1020;">Weekly report</h1>
-<p style="margin:0 0 24px 0;font-size:15px;line-height:22px;color:#6b7280;">{{ w.connection_name }} &middot; week ending {{ self.week_ending() }}</p>
+<p style="margin:0 0 24px 0;font-size:15px;line-height:22px;color:#6b7280;">{{ w.connection_name }} &middot; {{ self.period() }}</p>
 {% if w.first_week %}
 <p style="margin:0 0 16px 0;">This is the first week; baselines forming.</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e5e7eb;border-radius:8px;margin:0 0 24px 0;">
