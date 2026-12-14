@@ -1,6 +1,6 @@
 use opsagent_connectors::aws::policy_diff::{
     render_template, substitute, RenderedRole, TemplateParams, TEMPLATE_V1_YAML, TEMPLATE_V2_YAML,
-    TEMPLATE_V3_YAML, TEMPLATE_V4_YAML, TEMPLATE_VERSION,
+    TEMPLATE_V3_YAML, TEMPLATE_V4_YAML, TEMPLATE_V5_YAML, TEMPLATE_VERSION,
 };
 use opsagent_connectors::ConnectorError;
 use serde_json::{json, Value};
@@ -11,11 +11,12 @@ const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/aws");
 
 /// Every version stays in the repo and in the bucket; the last is the newest, which is the
 /// current one once it is in the bucket (`TEMPLATE_VERSION`).
-const VERSIONS: [(&str, &str); 4] = [
+const VERSIONS: [(&str, &str); 5] = [
     ("1", TEMPLATE_V1_YAML),
     ("2", TEMPLATE_V2_YAML),
     ("3", TEMPLATE_V3_YAML),
     ("4", TEMPLATE_V4_YAML),
+    ("5", TEMPLATE_V5_YAML),
 ];
 
 fn file(version: &str, ext: &str) -> String {
@@ -63,7 +64,7 @@ fn embedded_templates_are_the_files_and_the_current_is_one_of_them() {
     }
     assert!(VERSIONS.iter().any(|(v, _)| *v == TEMPLATE_VERSION));
     assert!(matches!(
-        render_template("5", &params(None)),
+        render_template("6", &params(None)),
         Err(ConnectorError::Template(_))
     ));
 }
@@ -90,10 +91,12 @@ fn versions_share_parameters_outputs_trust_and_denies() {
         assert_eq!(part(TEMPLATE_V1_YAML, key), part(TEMPLATE_V2_YAML, key));
         assert_eq!(part(TEMPLATE_V2_YAML, key), part(TEMPLATE_V3_YAML, key));
         assert_eq!(part(TEMPLATE_V3_YAML, key), part(TEMPLATE_V4_YAML, key));
+        assert_eq!(part(TEMPLATE_V4_YAML, key), part(TEMPLATE_V5_YAML, key));
     }
     assert_eq!(rendered("1"), rendered("2"));
     assert_eq!(rendered("2"), rendered("3"));
     assert_eq!(rendered("3"), rendered("4"));
+    assert_eq!(rendered("4"), rendered("5"));
 }
 
 #[test]

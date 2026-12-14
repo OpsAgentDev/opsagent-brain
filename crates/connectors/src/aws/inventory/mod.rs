@@ -14,7 +14,7 @@ mod s3;
 pub mod usage;
 
 pub use acm::certificates;
-pub use backup::{backups, mark_backup_coverage};
+pub use backup::{backups, mark_backup_coverage, restore_test_on};
 pub use ec2::{
     ec2_addresses, ec2_instances, ec2_snapshots, ec2_volumes, load_balancers, security_groups,
 };
@@ -69,6 +69,7 @@ pub const INVENTORY_ACTIONS: &[&str] = &[
     "backup:GetBackupSelection",
     "backup:ListBackupJobs",
     "backup:ListBackupVaults",
+    "backup:ListRestoreJobs",
     "acm:ListCertificates",
     "acm:DescribeCertificate",
     "logs:DescribeLogGroups",
@@ -265,6 +266,7 @@ async fn regional(
     t: &Target<'_>,
     want: &impl Fn(&str) -> bool,
     sharing: bool,
+    restore: bool,
     out: &mut Collect,
 ) {
     let cfg = session
@@ -293,7 +295,7 @@ async fn regional(
             rds_cluster_snapshots(&rds, t, sharing)
         ),
     );
-    protection_and_ml(&cfg, t, want, out, &mut a, &mut b, &mut f).await;
+    protection_and_ml(&cfg, t, want, restore, out, &mut a, &mut b, &mut f).await;
     let cw = aws_sdk_cloudwatch::Client::new(&cfg);
     let now = Utc::now();
     for failure in [
@@ -330,6 +332,7 @@ async fn protection_and_ml(
     cfg: &SdkConfig,
     t: &Target<'_>,
     want: &impl Fn(&str) -> bool,
+    restore: bool,
     out: &mut Collect,
     ec2: &mut Option<Result<Vec<Resource>>>,
     ebs: &mut Option<Result<Vec<Resource>>>,
@@ -351,6 +354,20 @@ async fn protection_and_ml(
         gate(want("logs"), log_groups(&lg, t)),
         gate(want("sagemaker"), training_jobs(&sm, t)),
     );
+    if restore && want("backup") {
+        match restore_test_on(&bk, now).await {
+            Ok(Some(at)) => {
+                out.result.restore_test_on =
+                    Some(out.result.restore_test_on.map_or(at, |c| c.max(at)));
+            }
+            Ok(None) => {}
+            Err(e) => {
+                out.result
+                    .partial_errors
+                    .push(service_error("backup", t.region, &e));
+            }
+        }
+    }
     if let Some(Ok(plans)) = bkp.as_ref() {
         for v in [&mut *ec2, &mut *ebs, &mut *rds]
             .into_iter()
@@ -393,6 +410,7 @@ pub async fn inventory(
     scope: &Scope,
     sharing: bool,
     roles: bool,
+    restore: bool,
 ) -> Result<InventoryResult> {
     let want = |s: &str| scope.services.is_empty() || scope.services.iter().any(|x| x == s);
     let mut out = Collect::default();
@@ -402,7 +420,7 @@ pub async fn inventory(
             account,
             region,
         };
-        regional(session, &t, &want, sharing, &mut out).await;
+        regional(session, &t, &want, sharing, restore, &mut out).await;
     }
     let global = Target {
         partition,

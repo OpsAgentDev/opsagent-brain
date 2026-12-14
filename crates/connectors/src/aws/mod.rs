@@ -152,6 +152,9 @@ impl Connector for AwsConnector {
         let roles = policy_diff::reads_iam_roles(version)
             || (inventory::reads_roles(scope)
                 && simulate::allows(&iam, arn, simulate::ROLES_ACTION).await);
+        // Version 5 adds the restore-test read; older roles are never asked (their session
+        // policy carries the action, their role does not).
+        let restore = policy_diff::reads_restore_jobs(version);
         inventory::inventory(
             &session,
             &role.partition,
@@ -159,6 +162,7 @@ impl Connector for AwsConnector {
             scope,
             sharing,
             roles,
+            restore,
         )
         .await
     }

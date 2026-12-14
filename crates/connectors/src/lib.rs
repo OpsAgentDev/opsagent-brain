@@ -139,6 +139,9 @@ pub struct ServiceError {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct InventoryResult {
     pub resources: Vec<Resource>,
+    /// The newest completed restore-testing job's completion time, when the role may read it
+    /// (`backup:ListRestoreJobs`, template 5 on). `None`: never tested, or not readable.
+    pub restore_test_on: Option<DateTime<Utc>>,
     pub partial_errors: Vec<ServiceError>,
     /// Services the scope asked for that were not read because the role is not known to hold
     /// the permission (a role made before the template that added it). Not an error: the scan

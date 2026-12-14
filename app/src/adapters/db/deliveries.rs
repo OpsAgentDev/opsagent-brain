@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use opsagent_core::{
     connection::{ConnectionStatus, Posture},
     finding::{FindingKey, FindingsRepo, Severity},
@@ -296,6 +296,25 @@ impl<C: Conn> DeliveriesRepo for Pg<C> {
             Some(r) => get::<Option<f64>>(r, "score")?,
             None => None,
         };
+        // The last successful restore test the newest full scan recorded (a date, ISO), when
+        // the role could read it.
+        let restore = self
+            .db()
+            .query_one_raw(stmt(
+                "SELECT checkpoint->'stats'->>'restore_test_on' AS on FROM runs \
+                 WHERE organisation_id = $1 AND connection_id = $2 AND job_type = 'full_scan' \
+                 AND status IN ('done','partial') AND finished_at IS NOT NULL \
+                 AND jsonb_exists(checkpoint->'stats', 'restore_test_on') \
+                 ORDER BY finished_at DESC LIMIT 1",
+                ids(),
+            ))
+            .await
+            .map_err(db_err)?;
+        let last_restore_test_on: Option<NaiveDate> = match &restore {
+            Some(r) => get::<Option<String>>(r, "on")?
+                .and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok()),
+            None => None,
+        };
         let status = enum_of::<ConnectionStatus>(&c.status)
             .ok_or_else(|| RepoError::Storage(format!("bad connection status: {}", c.status)))?;
         Ok(ConnectionSnapshot {
@@ -317,6 +336,7 @@ impl<C: Conn> DeliveriesRepo for Pg<C> {
             first_scan_at: first,
             last_scan_at: last,
             partial: latest.as_deref() == Some("partial"),
+            last_restore_test_on,
             timezone: organisations::Entity::find_by_id(organisation_id)
                 .one(self.db())
                 .await

@@ -122,6 +122,7 @@ impl Connector for FakeConnector {
         });
         Ok(InventoryResult {
             resources: out,
+            restore_test_on: None,
             partial_errors: vec![],
             skipped: vec![],
         })

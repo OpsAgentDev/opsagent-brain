@@ -127,13 +127,17 @@ impl DeliverWeekly {
             .await
             .map_err(lerr)?;
         let spend = self.spend(org, id, &findings, now).await?;
-        // shortcut: restore-test dates, untagged spend and write candidates are not stored yet;
-        // those rows read "not tracked yet". Fill them when the scan persists them.
+        // shortcut: untagged spend and write candidates are not stored yet; those rows read
+        // "not tracked yet". Fill them when the scan persists them.
+        let extras = WeeklyExtras {
+            last_restore_test_on: conn.last_restore_test_on,
+            ..Default::default()
+        };
         Ok(build_weekly(
             &conn,
             &findings,
             spend.as_ref(),
-            &WeeklyExtras::default(),
+            &extras,
             now,
             &link_base,
         ))
