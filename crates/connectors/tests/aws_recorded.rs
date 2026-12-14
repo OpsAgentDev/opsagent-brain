@@ -825,6 +825,7 @@ mod auth {
             &scope(&["us-east-1", "eu-west-1"]),
             true,
             false,
+            false,
         )
         .await
         .unwrap_err();
@@ -839,6 +840,7 @@ mod auth {
             "123456789012",
             &scope(&["us-east-1", "eu-west-1"]),
             true,
+            false,
             false,
         )
         .await
@@ -859,6 +861,7 @@ mod auth {
             "123456789012",
             &scope(&["eu-west-1"]),
             true,
+            false,
             false,
         )
         .await

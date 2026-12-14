@@ -324,7 +324,7 @@ mod tests {
                     .build(),
             );
         }
-        b.build().expect("job")
+        b.build()
     }
 
     #[test]
