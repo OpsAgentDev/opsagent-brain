@@ -65,6 +65,34 @@ pub fn branded(heading: &str, text: &str, button: Option<(&str, &str)>) -> Strin
     })
 }
 
+/// Branded HTML for a text mail whose blank lines separate blocks: the lines inside a block stay
+/// on their own lines (one paragraph, `white-space: pre-line`), so a run of counts reads as one
+/// ordered list instead of a full paragraph per number. No button: callers needing one use
+/// `branded`, which keeps a paragraph per line so a list line's url can become a link.
+pub fn branded_blocks(heading: &str, text: &str) -> String {
+    let blocks = text
+        .split("\n\n")
+        .map(|block| {
+            block
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .filter(|block| !block.is_empty())
+        .collect();
+    opsagent_deliver::render_notice(&opsagent_deliver::NoticeEmail {
+        preheader: heading.into(),
+        heading: heading.into(),
+        paragraphs: blocks,
+        button: None,
+        footnote: None,
+        unsubscribe_url: None,
+        code: None,
+    })
+}
+
 #[async_trait]
 pub trait Mailer: Send + Sync {
     async fn send(&self, mail: Mail) -> std::result::Result<(), String>;
@@ -336,6 +364,20 @@ mod tests {
         );
         assert!(h.contains("https://w.io/s/billing") && h.contains("Your trial ends."));
         assert!(!h.contains("Manage billing:"));
+    }
+
+    #[test]
+    fn branded_blocks_keep_a_count_block_on_its_own_lines() {
+        // The operator notice's counts: one paragraph for the block, not one per number.
+        let h = branded_blocks(
+            "T",
+            "Week: new orgs by source: none\n\nIn the last 7 days:\n\nSign-ups: 0.\nDead jobs: 0\nFailed runs: 0\n\nDetails are in the logs.",
+        );
+        assert!(
+            h.contains("Sign-ups: 0.\nDead jobs: 0\nFailed runs: 0"),
+            "{h}"
+        );
+        assert_eq!(h.matches("white-space:pre-line").count(), 4, "{h}");
     }
 
     use super::*;

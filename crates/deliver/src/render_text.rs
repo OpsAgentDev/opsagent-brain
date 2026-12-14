@@ -276,9 +276,10 @@ type Fmt<'a> = &'a dyn Fn(&str) -> String;
 /// One entry per line (each ends with `\n`); `esc` wraps user-derived text, `label` section names.
 fn weekly_lines(w: &Weekly, esc: Fmt, label: Fmt) -> Vec<String> {
     let mut out = vec![format!(
-        "{} {}\n\n",
+        "{} {} (week ending {})\n\n",
         label("OpsAgent weekly report:"),
-        esc(&w.connection_name)
+        esc(&w.connection_name),
+        w.week_ending.format("%-d %B %Y")
     )];
     if w.first_week {
         out.push("This is the first week; baselines forming.\n".into());
@@ -307,26 +308,30 @@ fn weekly_lines(w: &Weekly, esc: Fmt, label: Fmt) -> Vec<String> {
         out.push(format!("{} {p}\n", label("Posture score:")));
     }
     out.push(format!(
-        "{} {} open ({} new, {} resolved this week)\n",
-        label("IAM:"),
-        w.iam.open,
-        w.iam.opened,
-        w.iam.resolved
+        "{} {}\n",
+        label("Open now:"),
+        severity_counts(&w.inventory)
     ));
+    for c in &w.checks {
+        out.push(format!(
+            "{} {} open ({} new, {} resolved this week)\n",
+            label(&format!("{}:", c.name)),
+            c.open,
+            c.opened,
+            c.resolved
+        ));
+    }
     out.push(format!(
         "{} {}\n",
-        label("Backups:"),
+        label("Backup coverage:"),
         backups_words(&w.backups)
     ));
-    list(
-        &mut out,
-        label("Certificate calendar:"),
-        &w.certificates,
-        esc,
-    );
-    if let Some(p) = w.untagged_spend_pct {
-        out.push(format!("{} {p:.1}%\n", label("Untagged spend:")));
-    }
+    list(&mut out, label("Certificate expiry:"), &w.certificates, esc);
+    out.push(match w.untagged_spend_pct {
+        Some(p) => format!("{} {p:.1}%\n", label("Untagged spend:")),
+        // Not collected yet: say so, never a zero.
+        None => format!("{} not tracked yet\n", label("Untagged spend:")),
+    });
     list(
         &mut out,
         label("Awaiting your decision:"),
@@ -356,7 +361,9 @@ pub(crate) fn backups_words(b: &BackupStatus) -> String {
 
 fn spend_lines(out: &mut Vec<String>, spend: Option<&SpendSection>, label: Fmt) {
     let Some(s) = spend else {
-        return; // not collected yet: no row rather than a placeholder
+        // Not collected yet: say so, never $0.00.
+        out.push(format!("{} not tracked yet\n", label("Spend:")));
+        return;
     };
     out.push(format!(
         "{} {} this week vs {} last week ({})\n",

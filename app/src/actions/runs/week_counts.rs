@@ -72,8 +72,15 @@ impl WeekCounts {
             .iter()
             .map(|(s, n)| format!("{s} {n}"))
             .collect();
+        // A comped plan, or a subscription whose invoice we never saw, would otherwise read as
+        // "paying now 1 | MRR $0", which looks like a bug.
+        let mrr = if self.converted_to_paid > 0 && self.mrr_cents == 0 {
+            "$0 (nothing billed)".to_string()
+        } else {
+            format!("${}", self.mrr_cents / 100)
+        };
         format!(
-            "Week: new orgs by source {} | trials started {} | activated {} | paying now {} | MRR ${}",
+            "Week: new orgs by source: {} | trials started {} | activated {} | paying now {} | MRR {mrr}",
             if orgs.is_empty() {
                 "none".into()
             } else {
@@ -81,8 +88,7 @@ impl WeekCounts {
             },
             self.trials_started,
             self.activated,
-            self.converted_to_paid,
-            self.mrr_cents / 100
+            self.converted_to_paid
         )
     }
 }
@@ -99,11 +105,12 @@ mod tests {
             new_orgs_by_source: vec![("hn".into(), 2), ("unknown".into(), 1)],
             trials_started: 3,
             activated: 1,
-            ..Default::default()
+            converted_to_paid: 1,
+            mrr_cents: 29900,
         };
         assert_eq!(
             w.line(),
-            "Week: new orgs by source hn 2, unknown 1 | trials started 3 | activated 1 | paying now 0 | MRR $0"
+            "Week: new orgs by source: hn 2, unknown 1 | trials started 3 | activated 1 | paying now 1 | MRR $299"
         );
         assert!(is_monday(
             Utc.with_ymd_and_hms(2026, 11, 23, 23, 59, 0).unwrap()
@@ -111,6 +118,23 @@ mod tests {
         assert!(!is_monday(
             Utc.with_ymd_and_hms(2026, 11, 24, 0, 0, 0).unwrap()
         ));
+    }
+
+    #[test]
+    fn line_says_no_source_and_nothing_billed_rather_than_reading_broken() {
+        let w = WeekCounts {
+            new_orgs_by_source: vec![],
+            converted_to_paid: 1,
+            mrr_cents: 0,
+            ..Default::default()
+        };
+        assert_eq!(
+            w.line(),
+            "Week: new orgs by source: none | trials started 0 | activated 0 | paying now 1 | MRR $0 (nothing billed)"
+        );
+        // Nothing paying: a plain $0, nothing to explain.
+        let quiet = WeekCounts::default();
+        assert!(quiet.line().ends_with("paying now 0 | MRR $0"));
     }
 
     fn n(v: &[(&str, i64)]) -> Vec<(String, i64)> {

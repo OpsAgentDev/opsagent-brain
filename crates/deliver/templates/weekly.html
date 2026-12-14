@@ -14,7 +14,7 @@
 {% block title %}OpsAgent weekly report: {{ w.connection_name }}{% endblock %}
 {% block content %}
 <h1 style="margin:0 0 4px 0;font-size:22px;line-height:28px;font-weight:700;color:#0b1020;">Weekly report</h1>
-<p style="margin:0 0 24px 0;font-size:15px;line-height:22px;color:#6b7280;">{{ w.connection_name }}</p>
+<p style="margin:0 0 24px 0;font-size:15px;line-height:22px;color:#6b7280;">{{ w.connection_name }} &middot; week ending {{ self.week_ending() }}</p>
 {% if w.first_week %}
 <p style="margin:0 0 16px 0;">This is the first week; baselines forming.</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e5e7eb;border-radius:8px;margin:0 0 24px 0;">
@@ -23,17 +23,18 @@
 {% else %}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e5e7eb;border-radius:8px;margin:0 0 16px 0;">
 <tr><td style="padding:12px 16px;font-size:16px;font-weight:700;color:#0b1020;">Cost and posture</td></tr>
-{% if let Some(v) = self.spend() %}{% call row("Spend", v, self.spend_color()) %}{% endcall %}{% endif %}
+{% call row("Spend", self.spend(), self.spend_color()) %}{% endcall %}
 {% if let Some(s) = w.spend %}{% for (day, amount, baseline) in s.anomalies %}{% call row("Anomaly", self.anomaly(day, amount, baseline), "#d97706") %}{% endcall %}{% endfor %}{% endif %}
 {% call row("Recommended cost action", self.cost_action(), "#1f2937") %}{% endcall %}
 {% if let Some(v) = self.posture() %}{% call row("Posture score", v, self.posture_color()) %}{% endcall %}{% endif %}
-{% if let Some(v) = self.untagged() %}{% call row("Untagged spend", v, "#1f2937") %}{% endcall %}{% endif %}
+{% call row("Untagged spend", self.untagged(), "#1f2937") %}{% endcall %}
 </table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e5e7eb;border-radius:8px;margin:0 0 16px 0;">
 <tr><td style="padding:12px 16px;font-size:16px;font-weight:700;color:#0b1020;">Security and resilience</td></tr>
-{% call row("IAM", self.iam(), "#1f2937") %}{% endcall %}
-{% call row("Backups", self.backups(), self.backups_color()) %}{% endcall %}
-{% call items("Certificate calendar", self.item_rows(&w.certificates)) %}{% endcall %}
+{% call row("Open now", self.inventory(), "#1f2937") %}{% endcall %}
+{% for (name, value, color) in self.check_rows() %}{% call row(name, value, color) %}{% endcall %}{% endfor %}
+{% call row("Backup coverage", self.backups(), self.backups_color()) %}{% endcall %}
+{% call items("Certificate expiry", self.item_rows(&w.certificates)) %}{% endcall %}
 </table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e5e7eb;border-radius:8px;margin:0 0 24px 0;">
 <tr><td style="padding:12px 16px;font-size:16px;font-weight:700;color:#0b1020;">Needs you</td></tr>
