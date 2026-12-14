@@ -67,9 +67,15 @@ export OPSAGENT_EMULATOR_EXTERNAL_ID=11111111-2222-4333-8444-555555555555
 export OPSAGENT_EMULATOR_BUCKET=opsagent-emulator-open
 for _ in $(seq 1 30); do PRINCIPAL=$(aws sts get-caller-identity --query Arn --output text 2>/dev/null) && break; sleep 1; done
 
+# The template the connector judges against: the version in `policy_diff.rs`, so a flip cannot
+# leave this script deploying the previous one.
+VERSION=$(sed -n 's/.*TEMPLATE_VERSION: &str = "\([0-9][0-9]*\)".*/\1/p' crates/connectors/src/aws/policy_diff.rs)
+TEMPLATE="templates/aws/opsagent-read-role-v$VERSION.yaml"
+[ -f "$TEMPLATE" ] || { echo "no template file for version $VERSION" >&2; exit 1; }
+
 deploy() {
   aws cloudformation create-stack --stack-name "$STACK" --capabilities CAPABILITY_NAMED_IAM \
-    --template-body file://templates/aws/opsagent-read-role-v4.yaml --parameters \
+    --template-body "file://$TEMPLATE" --parameters \
     "ParameterKey=ExternalId,ParameterValue=$OPSAGENT_EMULATOR_EXTERNAL_ID" \
     "ParameterKey=OpsAgentPrincipal,ParameterValue=$PRINCIPAL" \
     "ParameterKey=OrgShortId,ParameterValue=$SHORT" >/dev/null
