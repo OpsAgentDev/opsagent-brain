@@ -26,6 +26,9 @@ pub struct Mail {
     pub idempotency_key: Option<String>,
     /// Reply-To address; never the To.
     pub reply_to: Option<String>,
+    /// The recipient's unsubscribe URL. Sent as `List-Unsubscribe` (and its one-click form), so
+    /// a mail client offers its own unsubscribe; the footer link stays for clients that do not.
+    pub list_unsubscribe: Option<String>,
 }
 
 /// Branded HTML for a text mail: each non-empty line becomes a paragraph. The `button`
@@ -161,6 +164,12 @@ fn resend_body(from: &str, mail: &Mail) -> serde_json::Value {
     }
     if let Some(r) = &mail.reply_to {
         body["reply_to"] = serde_json::json!([r]);
+    }
+    if let Some(url) = &mail.list_unsubscribe {
+        body["headers"] = serde_json::json!({
+            "List-Unsubscribe": format!("<{url}>"),
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        });
     }
     body
 }
@@ -364,6 +373,28 @@ mod tests {
         );
         assert!(h.contains("https://w.io/s/billing") && h.contains("Your trial ends."));
         assert!(!h.contains("Manage billing:"));
+    }
+
+    #[test]
+    fn an_unsubscribe_url_becomes_the_one_click_header() {
+        let mail = Mail {
+            to: "a@b.io".into(),
+            subject: "s".into(),
+            text: "t".into(),
+            list_unsubscribe: Some("https://w.io/unsubscribe/t".into()),
+            ..Default::default()
+        };
+        let body = resend_body("OpsAgent <info@opsagent.dev>", &mail);
+        assert_eq!(
+            body["headers"]["List-Unsubscribe"],
+            "<https://w.io/unsubscribe/t>"
+        );
+        assert_eq!(
+            body["headers"]["List-Unsubscribe-Post"],
+            "List-Unsubscribe=One-Click"
+        );
+        // Nothing to unsubscribe from: no header at all.
+        assert!(resend_body("f", &Mail::default()).get("headers").is_none());
     }
 
     #[test]

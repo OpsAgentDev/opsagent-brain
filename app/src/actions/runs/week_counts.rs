@@ -65,6 +65,15 @@ pub fn tidy_sources(raw: Vec<(String, i64)>) -> Vec<(String, i64)> {
     merged
 }
 
+/// Whole dollars lose a cent-bearing invoice: "$299" for 29900, "$299.50" for 29950.
+fn money(cents: i64) -> String {
+    if cents % 100 == 0 {
+        format!("${}", cents / 100)
+    } else {
+        format!("${}.{:02}", cents / 100, cents % 100)
+    }
+}
+
 impl WeekCounts {
     pub fn line(&self) -> String {
         let orgs: Vec<_> = self
@@ -77,7 +86,7 @@ impl WeekCounts {
         let mrr = if self.converted_to_paid > 0 && self.mrr_cents == 0 {
             "$0 (nothing billed)".to_string()
         } else {
-            format!("${}", self.mrr_cents / 100)
+            money(self.mrr_cents)
         };
         format!(
             "Week: new orgs by source: {} | trials started {} | activated {} | paying now {} | MRR {mrr}",
@@ -135,6 +144,20 @@ mod tests {
         // Nothing paying: a plain $0, nothing to explain.
         let quiet = WeekCounts::default();
         assert!(quiet.line().ends_with("paying now 0 | MRR $0"));
+    }
+
+    #[test]
+    fn line_keeps_the_cents_of_an_invoice() {
+        let w = WeekCounts {
+            converted_to_paid: 1,
+            mrr_cents: 29950,
+            ..Default::default()
+        };
+        assert!(
+            w.line().ends_with("paying now 1 | MRR $299.50"),
+            "{}",
+            w.line()
+        );
     }
 
     fn n(v: &[(&str, i64)]) -> Vec<(String, i64)> {

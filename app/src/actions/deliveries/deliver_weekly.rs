@@ -180,13 +180,18 @@ impl DeliverWeekly {
         if !k.human_review_enabled {
             w.human_review_url = None;
         }
+        let mut list_unsubscribe = None;
         if to.member {
             w.unsubscribe_url = None;
         } else {
             // Non-members cannot open the dashboard: no link to it, no human-review line.
             w.link = None;
             w.human_review_url = None;
-            w.unsubscribe_url = Some(unsubscribe_url(&k.web_base_url, &k.unsubscribe_key, to.id));
+            let url = unsubscribe_url(&k.web_base_url, &k.unsubscribe_key, to.id);
+            w.unsubscribe_url = Some(url.clone());
+            // A recurring mail to someone who never signed in: the header lets their client
+            // unsubscribe without scrolling to the footer.
+            list_unsubscribe = Some(url);
         }
         let (text, html) = (render_text(&w), render_html(&w));
         Mail {
@@ -199,6 +204,7 @@ impl DeliverWeekly {
             html: Some(html),
             idempotency_key: None,
             reply_to: None,
+            list_unsubscribe,
         }
     }
 
