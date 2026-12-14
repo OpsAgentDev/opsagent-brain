@@ -3,9 +3,11 @@ mod common;
 use chrono::{Duration, NaiveDate, TimeZone, Utc};
 use common::*;
 use opsagent_core::finding::Severity;
-use opsagent_deliver::model::{EventKind, FindingStatus, SpendSnapshot, WeeklyExtras};
-use opsagent_deliver::render_text;
+use opsagent_deliver::model::{
+    EventKind, FindingStatus, SeverityCounts, SpendSnapshot, WeeklyExtras,
+};
 use opsagent_deliver::weekly::{build_weekly, spend_snapshot};
+use opsagent_deliver::{render_slack, render_text};
 
 fn spend() -> SpendSnapshot {
     SpendSnapshot {
@@ -84,7 +86,7 @@ fn weekly_text_has_every_section_with_delta_signs() {
     assert_eq!((iam.open, iam.opened, iam.resolved), (1, 1, 0));
     let t = render_text(&w);
     for needle in [
-        "week ending 18 October 2026",
+        "(15–21 October 2026)",
         "Spend",
         "+$250.50",
         "2026-10-19",
@@ -181,8 +183,8 @@ fn a_check_cleared_this_week_still_reports_its_resolutions() {
 }
 
 #[test]
-fn the_week_ends_on_the_sunday_before_the_send() {
-    // The weekly runs on a Monday: the seven days it reports end on the Sunday.
+fn the_header_names_the_seven_days_the_report_reads() {
+    // Sent on Monday 26 October: the seven days it read are 19 to 25 October.
     let monday = Utc.with_ymd_and_hms(2026, 10, 26, 9, 0, 0).unwrap();
     let w = build_weekly(
         &conn(),
@@ -193,10 +195,24 @@ fn the_week_ends_on_the_sunday_before_the_send() {
         LINK_BASE,
     );
     assert_eq!(
-        w.week_ending,
-        NaiveDate::from_ymd_opt(2026, 10, 25).unwrap()
+        (w.week_from, w.week_to),
+        (
+            NaiveDate::from_ymd_opt(2026, 10, 19).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 10, 25).unwrap()
+        )
     );
-    assert!(render_text(&w).contains("week ending 25 October 2026"));
+    assert!(render_text(&w).contains("(19–25 October 2026)"));
+    // A send that slips past midnight names the days it read, not the Sunday before them.
+    let late = Utc.with_ymd_and_hms(2026, 10, 27, 2, 0, 0).unwrap();
+    let w = build_weekly(
+        &conn(),
+        &[],
+        None,
+        &WeeklyExtras::default(),
+        late,
+        LINK_BASE,
+    );
+    assert!(render_text(&w).contains("(20–26 October 2026)"));
 }
 
 #[test]
@@ -337,4 +353,45 @@ fn a_capped_awaiting_list_says_how_many_more_are_open() {
     let mut no_link = w.clone();
     no_link.link = None;
     assert!(render_text(&no_link).contains("and 2 more open\n"));
+}
+
+#[test]
+fn slack_drops_certificates_before_the_items_that_need_the_reader() {
+    // Too long for one message: certificate items go first, the awaiting list stays, and the
+    // note says the rest is on the dashboard.
+    let certs: Vec<_> = (0..80)
+        .map(|i| {
+            finding(
+                "05",
+                Severity::High,
+                FindingStatus::Open,
+                &[],
+                &format!("certificate {i} expires soon and is attached to nothing"),
+            )
+        })
+        .collect();
+    let criticals: Vec<_> = (0..5)
+        .map(|i| {
+            finding(
+                "02",
+                Severity::Critical,
+                FindingStatus::Open,
+                &[],
+                &format!("admin {i}"),
+            )
+        })
+        .collect();
+    let mut c = conn();
+    c.counts_by_severity = SeverityCounts {
+        critical: 5,
+        ..Default::default()
+    };
+    let all: Vec<_> = certs.into_iter().chain(criticals).collect();
+    let w = build_weekly(&c, &all, None, &WeeklyExtras::default(), now(), LINK_BASE);
+    let t = render_slack(&w);
+    assert!(t.len() <= opsagent_deliver::SLACK_MAX, "len {}", t.len());
+    assert!(t.contains("Awaiting your decision"), "{t}");
+    assert!(t.contains("admin 4"), "last item kept: {t}");
+    assert!(t.contains("truncated; full report on the dashboard"), "{t}");
+    assert!(!t.contains("certificate 79"), "certificate dropped: {t}");
 }
