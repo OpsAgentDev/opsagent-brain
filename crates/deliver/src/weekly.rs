@@ -1,4 +1,6 @@
 //! Weekly report (delivery.md Weekly report sections).
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use opsagent_core::finding::Severity;
 
@@ -25,6 +27,65 @@ const SECURITY_CHECKS: [(&str, &str); 7] = [
 /// The Sunday the seven days ending at `now` end on: the header's "week ending" date.
 pub fn week_ending(now: DateTime<Utc>) -> NaiveDate {
     now.date_naive() - Duration::days(i64::from(now.weekday().num_days_from_sunday()))
+}
+
+/// Days of stored spend the weekly needs: its two weeks and the 30 days before them, which are
+/// a flagged day's baseline.
+pub const SPEND_READ_DAYS: i64 = 44;
+
+/// At most this many spike days are named; the rest would only repeat the dashboard.
+const ANOMALIES_MAX: usize = 3;
+
+/// Stored daily spend (day, USD; one entry per service and day) turned into the weekly's spend
+/// section: the seven days ending at `now` against the seven before, and check 01's flagged
+/// spike days within them with their own total and the mean of the 30 days before.
+///
+/// Detection stays check 01's (it flags the day and writes the finding); this only presents it.
+/// Days the provider has not settled yet are simply absent, so the newest day may be partial.
+/// `None` when nothing is stored: the row reads "not tracked yet", never `$0.00`.
+pub fn spend_snapshot(
+    totals: &[(NaiveDate, f64)],
+    flagged: &[NaiveDate],
+    now: DateTime<Utc>,
+) -> Option<SpendSnapshot> {
+    if totals.is_empty() {
+        return None;
+    }
+    let mut by_day: BTreeMap<NaiveDate, f64> = BTreeMap::new();
+    for (day, amount) in totals {
+        *by_day.entry(*day).or_default() += amount;
+    }
+    let anchor = now.date_naive();
+    let window = |first: i64, last: i64| -> f64 {
+        (first..=last)
+            .filter_map(|back| by_day.get(&(anchor - Duration::days(back))))
+            .sum()
+    };
+    let this_week = window(0, 6);
+    let last_week = window(7, 13);
+    let mut anomalies: Vec<(NaiveDate, f64, f64)> = flagged
+        .iter()
+        .copied()
+        .filter(|day| *day <= anchor && *day > anchor - Duration::days(7))
+        .map(|day| {
+            let prior: Vec<f64> = (1..=30)
+                .filter_map(|back| by_day.get(&(day - Duration::days(back))).copied())
+                .collect();
+            let baseline = if prior.is_empty() {
+                0.0
+            } else {
+                prior.iter().sum::<f64>() / prior.len() as f64
+            };
+            (day, by_day.get(&day).copied().unwrap_or(0.0), baseline)
+        })
+        .collect();
+    anomalies.sort_by_key(|(day, _, _)| *day);
+    anomalies.truncate(ANOMALIES_MAX);
+    Some(SpendSnapshot {
+        this_week_usd: this_week,
+        last_week_usd: last_week,
+        anomalies,
+    })
 }
 
 /// One row per check with an open finding or movement in the window, in check id order. A check

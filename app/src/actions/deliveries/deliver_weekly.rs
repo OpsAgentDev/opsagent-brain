@@ -2,16 +2,18 @@
 //! recipients (the owners when none are set) and posts it to its Slack channel; an
 //! organisation run (no connection) emails one summary of every connection to the owners.
 //! Opt-in non-members get the unsubscribe footer; members do not.
+use chrono::{DateTime, NaiveDate, Utc};
 use opsagent_core::{connection::Connection, org::org_web_base, run::RunStatus};
 use opsagent_deliver::{
-    model::{Weekly, WeeklyExtras},
+    model::{FindingSnapshot, SpendSnapshot, Weekly, WeeklyExtras},
     render_html, render_notice, render_slack, render_text,
     repo::{SENT, WEEKLY},
     route::Recipient,
-    weekly::build_weekly,
+    weekly::{build_weekly, spend_snapshot, SPEND_READ_DAYS},
     NoticeEmail,
 };
 use opsagent_ledger::{run_chunked, ChunkOutcome, LedgerError, RunChunkedOptions, RunRow};
+use rust_decimal::prelude::ToPrimitive;
 use uuid::Uuid;
 
 use super::{
@@ -29,6 +31,11 @@ use crate::{
 const EMAIL: &str = "email";
 const SLACK: &str = "slack";
 const SUMMARY: &str = "summary";
+/// Check 01 and the variant of the cost-spike findings it writes; a flagged day is one finding,
+/// its `resource_identity` `cost:<date>`.
+const COST_CHECK: &str = "01";
+const COST_ANOMALY: &str = "cost_anomaly";
+const COST_PREFIX: &str = "cost:";
 
 #[derive(Clone)]
 pub struct DeliverWeekly {
@@ -119,17 +126,52 @@ impl DeliverWeekly {
             .finding_snapshots(org, id, now - chrono::Duration::days(7))
             .await
             .map_err(lerr)?;
-        // shortcut: spend, restore-test dates, untagged spend and write candidates are not
-        // stored yet, so those rows are left out of the mail; fill them when the scan
-        // persists them.
+        let spend = self.spend(org, id, &findings, now).await?;
+        // shortcut: restore-test dates, untagged spend and write candidates are not stored yet;
+        // those rows read "not tracked yet". Fill them when the scan persists them.
         Ok(build_weekly(
             &conn,
             &findings,
-            None,
+            spend.as_ref(),
             &WeeklyExtras::default(),
             now,
             &link_base,
         ))
+    }
+
+    /// The connection's stored daily spend over the weekly's two weeks and their baselines, plus
+    /// the days check 01 flagged in the last seven. `None` when nothing is stored, so the mail
+    /// says "not tracked yet" rather than a zero.
+    async fn spend(
+        &self,
+        org: Uuid,
+        id: Uuid,
+        findings: &[FindingSnapshot],
+        now: DateTime<Utc>,
+    ) -> LResult<Option<SpendSnapshot>> {
+        let since = now.date_naive() - chrono::Duration::days(SPEND_READ_DAYS);
+        let rows = self
+            .kit
+            .uow
+            .resources()
+            .costs(org, id, since)
+            .await
+            .map_err(lerr)?;
+        let totals: Vec<(NaiveDate, f64)> = rows
+            .iter()
+            .filter_map(|row| row.amount_usd.to_f64().map(|usd| (row.day, usd)))
+            .collect();
+        let flagged: Vec<NaiveDate> = findings
+            .iter()
+            .filter(|f| f.key.check_id == COST_CHECK && f.key.variant == COST_ANOMALY)
+            .filter_map(|f| {
+                f.key
+                    .resource_identity
+                    .strip_prefix(COST_PREFIX)
+                    .and_then(|day| day.parse().ok())
+            })
+            .collect();
+        Ok(spend_snapshot(&totals, &flagged, now))
     }
 
     fn weekly_mail(&self, w: &Weekly, to: &Recipient) -> Mail {

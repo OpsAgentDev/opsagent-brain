@@ -5,7 +5,7 @@ use common::*;
 use opsagent_core::finding::Severity;
 use opsagent_deliver::model::{EventKind, FindingStatus, SpendSnapshot, WeeklyExtras};
 use opsagent_deliver::render_text;
-use opsagent_deliver::weekly::build_weekly;
+use opsagent_deliver::weekly::{build_weekly, spend_snapshot};
 
 fn spend() -> SpendSnapshot {
     SpendSnapshot {
@@ -258,4 +258,83 @@ fn flapping_findings_count_as_live() {
         w.recommended_cost_action.expect("action").title,
         "root used"
     );
+}
+
+fn day(d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 10, d).unwrap()
+}
+
+#[test]
+fn spend_sums_the_two_weeks_from_stored_days_and_drops_nothing() {
+    // now() is 22 Oct: this week is 16-22, last week 9-15. Two services on one day still count
+    // as one day.
+    let totals = vec![
+        (day(9), 5.0),
+        (day(15), 5.0),
+        (day(16), 10.0),
+        (day(16), 2.5),
+        (day(20), 7.5),
+        (day(8), 999.0), // the day before last week: outside both windows
+    ];
+    let s = spend_snapshot(&totals, &[], now()).expect("spend");
+    assert_eq!(s.last_week_usd, 10.0);
+    assert_eq!(s.this_week_usd, 20.0);
+    assert_eq!(s.this_week_usd - s.last_week_usd, 10.0);
+    assert!(s.anomalies.is_empty());
+}
+
+#[test]
+fn spend_names_a_flagged_day_with_its_total_and_the_thirty_day_mean() {
+    let mut totals: Vec<(NaiveDate, f64)> = (9..=22).map(|d| (day(d), 10.0)).collect();
+    totals.push((day(18), 40.0)); // 50 that day, against 10 a day before it
+    let s = spend_snapshot(&totals, &[day(18)], now()).expect("spend");
+    assert_eq!(s.anomalies, vec![(day(18), 50.0, 10.0)]);
+}
+
+#[test]
+fn spend_ignores_flagged_days_outside_the_week_and_caps_the_rest() {
+    let totals: Vec<(NaiveDate, f64)> = (9..=22).map(|d| (day(d), 1.0)).collect();
+    let flagged = [
+        day(8), // last week: the mail reports this week's spikes
+        day(16),
+        day(17),
+        day(18),
+        day(19),
+    ];
+    let s = spend_snapshot(&totals, &flagged, now()).expect("spend");
+    assert_eq!(s.anomalies.len(), 3);
+    assert_eq!(s.anomalies[0].0, day(16));
+}
+
+#[test]
+fn no_stored_spend_leaves_the_section_unset_not_zero() {
+    assert_eq!(spend_snapshot(&[], &[], now()), None);
+}
+
+#[test]
+fn a_capped_awaiting_list_says_how_many_more_are_open() {
+    let mut c = conn();
+    c.counts_by_severity = opsagent_deliver::model::SeverityCounts {
+        critical: 12,
+        ..Default::default()
+    };
+    let fs: Vec<_> = (0..12)
+        .map(|i| {
+            finding(
+                "02",
+                Severity::Critical,
+                FindingStatus::Open,
+                &[],
+                &format!("admin {i}"),
+            )
+        })
+        .collect();
+    let w = build_weekly(&c, &fs, None, &WeeklyExtras::default(), now(), LINK_BASE);
+    assert_eq!(w.awaiting_decision.len(), 10);
+    let t = render_text(&w);
+    assert!(t.contains("and 2 more open on the dashboard"), "{t}");
+    // Without a dashboard link (a non-member recipient) the count is still named.
+    let mut no_link = w.clone();
+    no_link.link = None;
+    assert!(render_text(&no_link).contains("and 2 more open\n"));
 }

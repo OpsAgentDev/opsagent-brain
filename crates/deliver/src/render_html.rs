@@ -105,6 +105,19 @@ impl WeeklyHtml<'_> {
             None => "not tracked yet".into(),
         }
     }
+    /// The line under "Awaiting your decision" when the list is capped: the rest are on the
+    /// dashboard, and without it a capped list reads as all of them.
+    fn hidden_items(&self) -> Option<String> {
+        let total = (self.w.inventory.critical + self.w.inventory.high) as usize;
+        let shown = self.w.awaiting_decision.len();
+        (total > shown).then(|| {
+            let more = total - shown;
+            match self.w.link.is_some() {
+                true => format!("and {more} more open; see the dashboard"),
+                false => format!("and {more} more open"),
+            }
+        })
+    }
     /// (severity label, colour, title) per item.
     fn item_rows(&self, items: &[Item]) -> Vec<(&'static str, &'static str, String)> {
         items
