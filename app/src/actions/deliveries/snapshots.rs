@@ -42,7 +42,7 @@ pub(super) async fn briefing(
     let link_base = org_web_base(web_base_url, &slug.ok_or(RepoError::NotFound)?.slug);
     let since = since(r, c, before).await?;
     let d = r.deliveries();
-    let conn = d.connection_snapshot(c.organisation_id, c.id).await?;
+    let conn = d.connection_snapshot(c.organisation_id, c.id, now).await?;
     let findings = d.finding_snapshots(c.organisation_id, c.id, since).await?;
     Ok(build_briefing(&conn, &findings, since, now, &link_base))
 }

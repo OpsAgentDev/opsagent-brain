@@ -286,11 +286,13 @@ pub trait DeliveriesRepo: Send + Sync {
         run_id: Uuid,
         since: DateTime<Utc>,
     ) -> RepoResult<AlertTally>;
-    /// `NotFound` for a connection outside the organisation.
+    /// `NotFound` for a connection outside the organisation. `now` sets the day the previous
+    /// posture score is read from (seven days back), so a test and a run agree on the clock.
     async fn connection_snapshot(
         &self,
         organisation_id: Uuid,
         connection_id: Uuid,
+        now: DateTime<Utc>,
     ) -> RepoResult<ConnectionSnapshot>;
     /// Live findings, plus any with an event since `since` (events oldest first).
     async fn finding_snapshots(

@@ -121,7 +121,7 @@ impl DeliverWeekly {
             &self.kit.web_base_url,
             &slug.ok_or(LedgerError::NotFound)?.slug,
         );
-        let conn = d.connection_snapshot(org, id).await.map_err(lerr)?;
+        let conn = d.connection_snapshot(org, id, now).await.map_err(lerr)?;
         let findings = d
             .finding_snapshots(org, id, now - chrono::Duration::days(7))
             .await

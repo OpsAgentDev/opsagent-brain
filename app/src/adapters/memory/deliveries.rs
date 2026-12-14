@@ -177,6 +177,7 @@ impl DeliveriesRepo for MemStore {
         &self,
         organisation_id: Uuid,
         connection_id: Uuid,
+        now: chrono::DateTime<chrono::Utc>,
     ) -> RepoResult<ConnectionSnapshot> {
         let score = Posture::from_rows(
             &FindingsRepo::posture_rows(self, organisation_id, connection_id).await?,
@@ -206,22 +207,31 @@ impl DeliveriesRepo for MemStore {
                     == (Some(organisation_id), Some(connection_id), "full_scan")
                     && matches!(r.row.status, RunStatus::Done | RunStatus::Partial)
             })
-            .filter_map(|r| r.finished_at.map(|t| (t, r.row.status)))
+            .filter_map(|r| {
+                r.finished_at
+                    .map(|t| (t, r.row.status, r.row.checkpoint.stats.clone()))
+            })
             .collect();
-        scans.sort_by_key(|(t, _)| *t);
+        scans.sort_by_key(|(t, _, _)| *t);
+        let week_ago = now - chrono::Duration::days(7);
+        let prev_score = scans
+            .iter()
+            .filter(|(t, _, _)| *t <= week_ago)
+            .next_back()
+            .and_then(|(_, _, stats)| stats["score"].as_f64());
         Ok(ConnectionSnapshot {
             id: c.id,
             display_name: c.display_name.clone().unwrap_or_else(|| c.provider.clone()),
             status: c.status,
             status_reason: c.status_reason.clone(),
             posture_score: Some(score),
-            prev_posture_score: None,
+            prev_posture_score: prev_score,
             counts_by_severity: counts,
-            first_scan_at: scans.first().map(|(t, _)| *t),
-            last_scan_at: scans.last().map(|(t, _)| *t),
+            first_scan_at: scans.first().map(|(t, _, _)| *t),
+            last_scan_at: scans.last().map(|(t, _, _)| *t),
             partial: scans
                 .last()
-                .is_some_and(|(_, st)| *st == RunStatus::Partial),
+                .is_some_and(|(_, st, _)| *st == RunStatus::Partial),
             timezone: s
                 .orgs
                 .iter()
