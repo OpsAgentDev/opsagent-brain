@@ -333,7 +333,8 @@ async fn weekly_spend_comes_from_stored_cost_and_names_the_flagged_day() {
         let w = world(&req, &ctx, "spend@example.com").await;
         let mail = prepare(&ctx);
         recipient(&ctx, &w, "spend@example.com", None).await;
-        scan(&ctx, &w, Utc::now()).await;
+        // A month-old first scan: the first week's mail reports baselines instead of spend.
+        scan(&ctx, &w, Utc::now() - Duration::days(30)).await;
 
         let today = Utc::now().date_naive();
         let (this_day, last_day) = (today - Duration::days(1), today - Duration::days(8));
