@@ -131,7 +131,10 @@ mod tests {
         let url = got["launch_url"].as_str().unwrap();
         assert!(url.contains("quickcreate?templateURL="), "{url}");
         assert!(url.contains("param_ExternalId="), "{url}");
-        assert_eq!(got["template_version"], "4");
+        assert_eq!(
+            got["template_version"],
+            crate::actions::connections::TEMPLATE_VERSION
+        );
         let next_step = got["next_step"].as_str().unwrap();
         assert!(next_step.contains("RoleArn"), "{next_step}");
         assert!(!next_step.contains("verify_connection"), "{next_step}");
