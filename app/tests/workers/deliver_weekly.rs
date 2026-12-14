@@ -323,3 +323,57 @@ async fn weekly_offers_no_human_review_while_it_is_switched_off() {
     )
     .await;
 }
+
+/// Stored spend feeds the weekly: this week against last, and the day check 01 flagged.
+#[tokio::test]
+#[serial]
+async fn weekly_spend_comes_from_stored_cost_and_names_the_flagged_day() {
+    serve(|req, ctx| async move {
+        use chrono::{Duration, Utc};
+        let w = world(&req, &ctx, "spend@example.com").await;
+        let mail = prepare(&ctx);
+        recipient(&ctx, &w, "spend@example.com", None).await;
+        scan(&ctx, &w, Utc::now()).await;
+
+        let today = Utc::now().date_naive();
+        let (this_day, last_day) = (today - Duration::days(1), today - Duration::days(8));
+        for (day, usd) in [(this_day, 20.0), (last_day, 10.0)] {
+            sql(
+                &ctx,
+                "INSERT INTO cost_daily (organisation_id, connection_id, day, service, amount_usd) \
+                 VALUES ($1, $2, $3::date, 'Amazon Elastic Compute Cloud - Compute', $4)",
+                vec![w.org.into(), w.conn.into(), day.to_string().into(), usd.into()],
+            )
+            .await;
+        }
+        sql(
+            &ctx,
+            "INSERT INTO findings (id, organisation_id, connection_id, check_id, resource_identity, \
+             variant, severity, status, title) \
+             VALUES ($1, $2, $3, '01', $4, 'cost_anomaly', 'medium', 'open', $5)",
+            vec![
+                Uuid::new_v4().into(),
+                w.org.into(),
+                w.conn.into(),
+                format!("cost:{this_day}").into(),
+                format!("Cost spike on {this_day}").into(),
+            ],
+        )
+        .await;
+
+        weekly(&ctx, &w, Some(w.conn)).await;
+        let sent = mail.sent();
+        let text = &sent[0].text;
+        assert!(
+            text.contains("Spend: $20.00 this week vs $10.00 last week (+$10.00)"),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("Anomaly {this_day}: $20.00 vs baseline $10.00")),
+            "{text}"
+        );
+        let html = sent[0].html.as_deref().unwrap();
+        assert!(html.contains("$20.00 this week vs $10.00 last week"), "{html}");
+    })
+    .await;
+}

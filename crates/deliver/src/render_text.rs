@@ -338,6 +338,16 @@ fn weekly_lines(w: &Weekly, esc: Fmt, label: Fmt) -> Vec<String> {
         &w.awaiting_decision,
         esc,
     );
+    // The list is capped; the count is not, and a capped list that says nothing reads as all of
+    // them.
+    let open_critical_high = (w.inventory.critical + w.inventory.high) as usize;
+    if open_critical_high > w.awaiting_decision.len() {
+        let more = open_critical_high - w.awaiting_decision.len();
+        out.push(match &w.link {
+            Some(_) => format!("  and {more} more open on the dashboard\n"),
+            None => format!("  and {more} more open\n"),
+        });
+    }
     if !w.would_have_done.is_empty() {
         out.push(format!("{}\n", label("What the agent would have done:")));
         out.extend(
