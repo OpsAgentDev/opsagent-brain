@@ -450,15 +450,22 @@ async fn weekly_names_the_restore_test_the_scan_recorded() {
         .await;
 
         weekly(&ctx, &w, Some(w.conn)).await;
-        let text = &mail.sent()[0].text;
+        let sent = mail.sent();
         assert!(
-            text.contains("last successful restore test 2026-12-02"),
-            "{text}"
+            sent[0]
+                .text
+                .contains("last successful restore test 2026-12-02"),
+            "{}",
+            sent[0].text
         );
-        let html = mail.sent()[0].html.as_deref().unwrap();
         assert!(
-            html.contains("last successful restore test 2026-12-02"),
-            "{html}"
+            sent[0]
+                .html
+                .as_deref()
+                .unwrap()
+                .contains("last successful restore test 2026-12-02"),
+            "{}",
+            sent[0].html.as_deref().unwrap()
         );
     })
     .await;
