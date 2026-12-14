@@ -216,8 +216,8 @@ impl DeliveriesRepo for MemStore {
         let week_ago = now - chrono::Duration::days(7);
         let prev_score = scans
             .iter()
-            .filter(|(t, _, _)| *t <= week_ago)
-            .next_back()
+            .rev()
+            .find(|(t, _, _)| *t <= week_ago)
             .and_then(|(_, _, stats)| stats["score"].as_f64());
         Ok(ConnectionSnapshot {
             id: c.id,
