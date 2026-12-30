@@ -21,7 +21,7 @@ RUN cargo build --release -p opsagent-brain --bin opsagent-brain \
 
 # Debian 13: the registry scan's High findings (util-linux, pam, zlib, glibc) have no fix in
 # Debian 12. The binary is built on 12 and runs on the newer glibc and OpenSSL 3 here.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 # Not distroless: the upgrade below needs a shell and apt.
 # `upgrade`: take the security fixes Debian has shipped since the pinned base was built.
 RUN apt-get update && apt-get upgrade -y \
