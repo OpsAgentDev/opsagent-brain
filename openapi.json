@@ -5563,6 +5563,16 @@
           "202": {
             "description": "Listed, unverified until the emailed link is used"
           },
+          "410": {
+            "description": "`waitlist_closed`: sign-ups are open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid email or source"
           },

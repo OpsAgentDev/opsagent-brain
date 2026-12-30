@@ -267,6 +267,7 @@ pub fn build_actions(d: &Deps, urls: &OAuthUrls) -> Actions {
                 d.mailer.clone(),
                 d.clock.clone(),
                 d.config.web_base_url.clone(),
+                d.config.signup_allowed_domains.is_wildcard(),
             ),
             verify: waitlist::VerifyWaitlist::new(
                 Arc::new(PgWaitlist(d.db.clone())),
