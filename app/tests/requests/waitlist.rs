@@ -104,6 +104,31 @@ async fn announcement_mails_each_row_once_and_sets_announced_at() {
 
 #[tokio::test]
 #[serial]
+async fn open_signups_close_the_waitlist() {
+    serve_with(
+        |c| c.signup_allowed_domains = opsagent_core::user::SignupAllowlist::parse("*"),
+        |req, ctx| async move {
+            reset(&ctx).await;
+            let res = req
+                .post("/v1/waitlist")
+                .json(&json!({"email":"a@b.io"}))
+                .await;
+            assert_eq!(res.status_code(), 410);
+            assert!(res.text().contains("waitlist_closed"));
+            assert_eq!(
+                waitlist_entries::Entity::find()
+                    .count(&ctx.db)
+                    .await
+                    .unwrap(),
+                0
+            );
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+#[serial]
 async fn new_email_is_accepted() {
     serve(|req, ctx| async move {
         reset(&ctx).await;

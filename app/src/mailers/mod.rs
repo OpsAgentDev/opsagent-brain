@@ -187,6 +187,14 @@ impl Mailer for ResendMailer {
             req = req.header("Idempotency-Key", k);
         }
         let res = req.send().await.map_err(|e| e.to_string())?;
+        if !res.status().is_success() {
+            // The status alone: the response body can quote the recipient.
+            tracing::warn!(
+                error_code = "mail_refused",
+                status = res.status().as_u16(),
+                "resend refused mail"
+            );
+        }
         res.error_for_status()
             .map(|_| ())
             .map_err(|e| e.to_string())

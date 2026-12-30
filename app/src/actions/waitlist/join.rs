@@ -33,6 +33,8 @@ pub enum JoinOutcome {
     Accepted,
     Invalid,
     RateLimited,
+    /// Sign-ups are open (`SIGNUP_ALLOWED_DOMAINS=*`): nothing is stored or mailed.
+    Closed,
 }
 
 pub struct JoinWaitlist {
@@ -41,6 +43,7 @@ pub struct JoinWaitlist {
     mailer: Arc<dyn Mailer>,
     clock: Arc<dyn Clock>,
     web_base_url: String,
+    signups_open: bool,
 }
 
 impl JoinWaitlist {
@@ -50,6 +53,7 @@ impl JoinWaitlist {
         mailer: Arc<dyn Mailer>,
         clock: Arc<dyn Clock>,
         web_base_url: String,
+        signups_open: bool,
     ) -> Self {
         Self {
             store,
@@ -57,10 +61,14 @@ impl JoinWaitlist {
             mailer,
             clock,
             web_base_url,
+            signups_open,
         }
     }
 
     pub async fn run(&self, input: JoinInput) -> AppResult<JoinOutcome> {
+        if self.signups_open {
+            return Ok(JoinOutcome::Closed);
+        }
         match hit_ip(
             &*self.limiter,
             "waitlist",
@@ -265,6 +273,7 @@ mod tests {
             mail.clone(),
             Arc::new(SystemClock),
             "https://web.test".into(),
+            false,
         );
         assert_eq!(join.run(input()).await.unwrap(), JoinOutcome::Accepted);
         until(|| store.marks.load(std::sync::atomic::Ordering::SeqCst) == 1).await;
@@ -284,6 +293,7 @@ mod tests {
                 mail.clone(),
                 Arc::new(SystemClock),
                 "https://web.test".into(),
+                false,
             );
             assert_eq!(join.run(input()).await.unwrap(), JoinOutcome::Accepted);
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -301,6 +311,7 @@ mod tests {
             mail.clone(),
             Arc::new(SystemClock),
             "https://web.test".into(),
+            false,
         );
         let input = JoinInput {
             email: "a@b.io".into(),
